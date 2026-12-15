@@ -293,7 +293,7 @@ resolve their ownership before deletion.
 
 ## Panel config
 
-`GET /v1/panel-config` publicly returns only `panel_name`, `appearance` and
+`GET /v1/panel-config` publicly returns `panel_name`, `appearance`, `theme_id` and
 `registration_enabled`. The API initializes a Default preset named vPanel with
 public registration enabled on first startup. Closing registration blocks
 `POST /v1/auth/register`. Admin creation, setup, verification and recovery stay
@@ -311,6 +311,22 @@ in the web panel are local to the current tab.
 POST to `/{id}/activate` switches presets atomically. Activation and changes to
 the active preset require `panel_config.activate` (155). DELETE on `/{id}`
 requires `panel_config.delete` (156) and an inactive preset.
+
+### Custom themes
+
+The [theme library](themes.md) requires `admin.access`, `panel_config.view` and
+`themes.view` (168). Viewing includes authenticated previews and thumbnails.
+
+| Action | Additional permission | Bit |
+| --- | --- | --- |
+| Import a package | `themes.import` | 169 |
+| Export the original file | `themes.export` | 170 |
+| Assign, remove or publish a custom theme | `themes.apply` | 171 |
+| Delete an unused theme | `themes.delete` | 172 |
+
+Preset permissions still apply. Activating a different preset requires
+`themes.apply` and `themes.view` if either preset uses a custom theme.
+Only the active theme's CSS and bundled assets are public.
 
 ## Code layout
 

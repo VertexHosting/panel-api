@@ -17,6 +17,7 @@ pub enum Appearance {
 pub struct PublicConfig {
     pub panel_name: String,
     pub appearance: Appearance,
+    pub theme_id: Option<String>,
     pub registration_enabled: bool,
 }
 
@@ -26,6 +27,7 @@ pub struct Preset {
     pub name: String,
     pub panel_name: String,
     pub appearance: Appearance,
+    pub theme_id: Option<String>,
     pub registration_enabled: bool,
     pub active: bool,
     pub updated_at: DateTime<Utc>,
@@ -47,7 +49,7 @@ pub async fn current<'e>(
     executor: impl Executor<'e, Database = Postgres>,
 ) -> Result<PublicConfig, sqlx::Error> {
     sqlx::query_as(
-        "SELECT panel_name, appearance, registration_enabled FROM vpanel_config WHERE active",
+        "SELECT panel_name, appearance, theme_id::text, registration_enabled FROM vpanel_config WHERE active",
     )
     .fetch_one(executor)
     .await
@@ -65,7 +67,7 @@ pub async fn allow_registration(tx: &mut Transaction<'_>) -> Result<bool, sqlx::
 
 pub async fn list(pool: &PgPool) -> Result<Vec<Preset>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT id::text, name, panel_name, appearance, registration_enabled, active, updated_at
+        "SELECT id::text, name, panel_name, appearance, theme_id::text, registration_enabled, active, updated_at
          FROM vpanel_config ORDER BY active DESC, lower(name)",
     )
     .fetch_all(pool)
@@ -74,7 +76,7 @@ pub async fn list(pool: &PgPool) -> Result<Vec<Preset>, sqlx::Error> {
 
 pub async fn lock(tx: &mut Transaction<'_>, id: i64) -> Result<Option<Preset>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT id::text, name, panel_name, appearance, registration_enabled, active, updated_at
+        "SELECT id::text, name, panel_name, appearance, theme_id::text, registration_enabled, active, updated_at
          FROM vpanel_config WHERE id = $1 FOR UPDATE",
     )
     .bind(id)
@@ -89,16 +91,18 @@ pub async fn create(
     panel_name: &str,
     registration_enabled: bool,
     appearance: Appearance,
+    theme_id: Option<i64>,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO vpanel_config (id, name, panel_name, registration_enabled, appearance)
-         VALUES ($1, $2, $3, $4, $5)",
+        "INSERT INTO vpanel_config (id, name, panel_name, registration_enabled, appearance, theme_id)
+         VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(id)
     .bind(name)
     .bind(panel_name)
     .bind(registration_enabled)
     .bind(appearance)
+    .bind(theme_id)
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -111,9 +115,10 @@ pub async fn update(
     panel_name: &str,
     registration_enabled: bool,
     appearance: Appearance,
+    theme_id: Option<i64>,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "UPDATE vpanel_config SET name = $2, panel_name = $3, registration_enabled = $4, appearance = $5,
+        "UPDATE vpanel_config SET name = $2, panel_name = $3, registration_enabled = $4, appearance = $5, theme_id = $6,
          updated_at = now() WHERE id = $1",
     )
     .bind(id)
@@ -121,6 +126,7 @@ pub async fn update(
     .bind(panel_name)
     .bind(registration_enabled)
     .bind(appearance)
+    .bind(theme_id)
     .execute(&mut **tx)
     .await?;
     Ok(())

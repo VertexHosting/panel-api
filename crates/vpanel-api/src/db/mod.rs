@@ -6,6 +6,7 @@ pub mod migrations;
 pub mod panel_config;
 pub mod rate_limits;
 pub mod roles;
+pub mod themes;
 pub mod vnode_locations;
 pub mod vnodes;
 pub mod worker_ids;

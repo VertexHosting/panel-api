@@ -8,6 +8,7 @@ pub mod panel_config;
 pub mod profile;
 pub mod roles;
 pub mod sessions;
+pub mod themes;
 pub mod vnode_locations;
 pub mod vnodes;
 pub mod workspaces;

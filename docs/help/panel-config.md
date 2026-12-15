@@ -14,6 +14,20 @@ Browse other pages to try the layout. The preview stays in this tab. Choose **Ex
 
 To publish the preview, return to **Panel config**, choose **Use in active preset**, review the settings and choose **Save and apply**. You need permission to edit and activate presets.
 
+## Import a theme
+
+A theme is a `.vpt` package with a stylesheet and optional images or fonts. It extends one of the three layouts. Only use packages you trust. CSS can change or hide controls across the panel, including the sign-in page.
+
+1. In [Panel config](/admin/config), find **Themes**. Download **Example package** to try Aurora, or choose **Import theme** and select your own file up to 10 MB.
+2. Choose **Preview**. You can visit other pages in this tab. Press Escape or reload to leave the preview.
+3. Choose **Use theme**, check the active preset and select **Save and apply**. To keep it for later, choose the theme in an inactive preset instead.
+
+To remove a theme, edit each preset listed under **Used by** and choose **Built-in appearance** or another theme. Once no preset uses it, you can delete it. Export a copy first if you want to keep the original file.
+
+## Recover from broken CSS
+
+Open `/admin/config?safe-theme=1` on your panel in the address bar. This skips custom CSS in your tab, even through sign-in. Edit the active preset, choose **Built-in appearance** and select **Save and apply**. Then choose **Exit recovery mode**.
+
 ## Prepare a change
 
 1. Open [Panel config](/admin/config). Find the **Active** preset and check its current settings.

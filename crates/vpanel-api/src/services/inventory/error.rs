@@ -47,6 +47,9 @@ pub enum Error {
 impl From<sqlx::Error> for Error {
     fn from(error: sqlx::Error) -> Self {
         if let Some(database) = error.as_database_error() {
+            if database.constraint() == Some("vpanel_config_theme") {
+                return Self::Conflict("The theme is in use or its base layout does not match");
+            }
             if database.constraint() == Some("vpanel_config_name") {
                 return Self::Conflict("That preset name is already in use");
             }

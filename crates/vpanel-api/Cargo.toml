@@ -32,6 +32,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2"
 zip = { version = "4.6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 vertex-blueprint = { path = "../../vendor/vertex-blueprint" }
+vertex-theme = { path = "../vertex-theme" }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

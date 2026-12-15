@@ -138,6 +138,12 @@ catalog! {
 
     BlueprintsUpdate = 165 => ("blueprints.update", "Replace a stored package used for future deployments", false, true),
 
+    ThemesView = 168 => ("themes.view", "Browse themes and preview unpublished CSS and assets", false, true),
+    ThemesImport = 169 => ("themes.import", "Import trusted theme packages", false, true),
+    ThemesExport = 170 => ("themes.export", "Download original theme packages", false, true),
+    ThemesApply = 171 => ("themes.apply", "Assign and publish custom themes through panel presets", false, true),
+    ThemesDelete = 172 => ("themes.delete", "Delete themes that no preset uses", false, true),
+
     AdminAccess = 146 => ("admin.access", "Access the admin panel and administrative API routes. Each action still requires its own permission.", false, true),
 }
 

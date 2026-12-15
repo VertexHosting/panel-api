@@ -6,7 +6,7 @@ mod workspaces;
 
 use crate::{
     extractors::permissions::Require,
-    handlers::{auth, health, help, panel_config, profile, sessions, workspaces::lookup},
+    handlers::{auth, health, help, panel_config, profile, sessions, themes, workspaces::lookup},
     permissions::Permission,
     response::ApiError,
     state::AppState,
@@ -30,7 +30,23 @@ const MAX_BODY_BYTES: usize = 16 * 1024;
 fn admin_routes(state: AppState) -> Router<AppState> {
     type AdminAccess = Require<{ Permission::AdminAccess as u16 }>;
 
+    let library = Router::new()
+        .route("/themes", get(themes::list).post(themes::import))
+        .route("/themes/{id}", axum::routing::delete(themes::delete))
+        .route("/themes/{id}/download", get(themes::download))
+        .route("/themes/{id}/thumbnail", get(themes::thumbnail))
+        .route("/themes/{id}/preview", get(themes::preview))
+        .route(
+            "/themes/{id}/preview/assets/{*path}",
+            get(themes::preview_asset),
+        )
+        .route_layer(middleware::from_extractor_with_state::<
+            Require<{ Permission::PanelConfigView as u16 }>,
+            _,
+        >(state.clone()));
+
     Router::new()
+        .merge(library)
         .route(
             "/panel-config/presets",
             get(panel_config::list).post(panel_config::create),
@@ -58,6 +74,8 @@ pub fn routes(state: AppState, frontend_origin: HeaderValue) -> Router {
         .merge(access::routes())
         .merge(instances::routes())
         .merge(workspaces::routes())
+        .route("/themes/{id}/theme.css", get(themes::stylesheet))
+        .route("/themes/{id}/assets/{*path}", get(themes::asset))
         .route("/panel-config", get(panel_config::current))
         .route("/help", get(help::guides))
         .route("/health", get(health::live))

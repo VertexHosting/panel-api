@@ -2,7 +2,9 @@
 
 Rust 2024, Axum and PostgreSQL via SQLx.
 
-Cargo workspace with the main binary crate in `crates/vpanel-api`.
+The main binary lives in `crates/vpanel-api`. The workspace also includes
+[`vertex-theme`](crates/vertex-theme), the Rust library that reads and validates
+[vPanel theme packages](docs/themes.md).
 Run Cargo commands from the workspace root.
 
 ## Install on Linux

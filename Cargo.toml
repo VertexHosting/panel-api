@@ -1,4 +1,4 @@
 [workspace]
-members = ["crates/vpanel-api"]
+members = ["crates/vpanel-api", "crates/vertex-theme"]
 exclude = ["vendor/vertex-blueprint"]
 resolver = "3"

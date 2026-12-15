@@ -1,0 +1,3 @@
+ALTER TABLE IF EXISTS vpanel_config DROP COLUMN IF EXISTS theme_id;
+DROP TABLE IF EXISTS theme_assets;
+DROP TABLE IF EXISTS themes;

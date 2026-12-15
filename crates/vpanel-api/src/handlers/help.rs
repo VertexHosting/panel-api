@@ -125,7 +125,7 @@ pub async fn guides(Member(actor): Member) -> ApiResponse<Vec<Guide>> {
             guide!(
                 "Administration",
                 "panel-config",
-                "registration panel name presets appearance layout theme desktop cloud studio preview audit logs"
+                "registration panel name presets appearance layout themes vpt css assets import preview recovery desktop cloud studio audit logs"
             ),
         ]);
     }

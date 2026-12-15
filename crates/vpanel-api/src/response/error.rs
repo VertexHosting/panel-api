@@ -22,6 +22,9 @@ pub enum ApiError {
     #[error("{0}")]
     Blueprint(String),
 
+    #[error("{0}")]
+    Theme(String),
+
     #[error("Invalid email or password")]
     InvalidCredentials,
 
@@ -65,7 +68,7 @@ pub enum ApiError {
 impl ApiError {
     fn status(&self) -> StatusCode {
         match self {
-            Self::BadRequest(_) | Self::Blueprint(_) => StatusCode::BAD_REQUEST,
+            Self::BadRequest(_) | Self::Blueprint(_) | Self::Theme(_) => StatusCode::BAD_REQUEST,
             Self::Unauthorized | Self::InvalidCredentials => StatusCode::UNAUTHORIZED,
             Self::Forbidden(_) => StatusCode::FORBIDDEN,
             Self::Conflict(_) => StatusCode::CONFLICT,
