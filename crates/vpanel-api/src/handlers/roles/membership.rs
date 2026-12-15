@@ -1,7 +1,7 @@
 use super::Output;
 use crate::{
     extractors::{
-        pagination::Pagination,
+        pagination::MemberSearch,
         path::{MemberRolePath, SnowflakePath},
         permissions::{Member, Require},
     },
@@ -10,7 +10,7 @@ use crate::{
     services::access::{Grant, MemberAccess},
     state::AppState,
 };
-use axum::extract::State;
+use axum::extract::{Query, State};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
@@ -116,12 +116,14 @@ pub async fn members(
     State(state): State<AppState>,
     _access: Require<{ Permission::RolesViewMembers as u16 }>,
     SnowflakePath(role_id): SnowflakePath,
-    pagination: Pagination,
+    input: Result<Query<MemberSearch>, axum::extract::rejection::QueryRejection>,
 ) -> Result<ApiResponse<MembersOutput>, ApiError> {
+    let Query(input) = input.map_err(|_| ApiError::BadRequest("Invalid member search"))?;
+    let (pagination, search) = input.parse()?;
     let members = state
         .services
         .roles
-        .members(role_id, pagination.before, pagination.limit + 1)
+        .members(role_id, pagination.before, pagination.limit + 1, search)
         .await?;
     let more = members.len() as i64 > pagination.limit;
 

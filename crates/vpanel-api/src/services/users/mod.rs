@@ -48,8 +48,13 @@ impl UserService {
         }
     }
 
-    pub async fn lookup(&self, query: &str, limit: i64) -> Result<Vec<DirectoryUser>, Error> {
-        Ok(users::directory(&self.pool, None, limit, Some(query)).await?)
+    pub async fn lookup(
+        &self,
+        query: &str,
+        limit: i64,
+        role_id: Option<i64>,
+    ) -> Result<Vec<DirectoryUser>, Error> {
+        Ok(users::directory(&self.pool, query, limit, role_id).await?)
     }
 
     pub async fn list(

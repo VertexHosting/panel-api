@@ -59,6 +59,10 @@ fn admin_routes(state: AppState) -> Router<AppState> {
             get(panel_config::settings).patch(panel_config::update_settings),
         )
         .route(
+            "/panel-config/settings/smtp/check",
+            post(panel_config::check_smtp),
+        )
+        .route(
             "/panel-config/presets",
             get(panel_config::list).post(panel_config::create),
         )

@@ -11,20 +11,43 @@ The first API process to initialize an empty settings table imports these values
 
 ```dotenv
 FRONTEND_URL=http://localhost:3000/
+MAIL_PROVIDER=resend
 RESEND_API_KEY=
 EMAIL_FROM_ADDRESS=
 EMAIL_FROM_NAME=Vertex
 ```
 
+To start with SMTP, replace the provider and API key lines above with the
+following settings. Leave both login fields empty for a trusted relay.
+
+```dotenv
+MAIL_PROVIDER=smtp
+SMTP_HOST=smtp.example.com
+SMTP_SECURITY=starttls
+SMTP_PORT=587
+SMTP_USERNAME=
+SMTP_PASSWORD=
+```
+
+Resend is the default. SMTP requires a valid certificate for the server host.
+`starttls` requires a TLS upgrade before login or delivery and defaults to port
+587. `tls` starts with TLS immediately and defaults to port 465. You can override
+either port. SMTP-only installations do not require a Resend API key.
+
 After initialization, [panel settings](permissions.md#email-and-frontend) in
 PostgreSQL take precedence across all replicas. The API never writes to `.env`.
-Each outgoing message uses the URL, sender and decrypted Resend key from a
-single read. Retries reuse that snapshot and the same idempotency key.
+Each outgoing message uses the URL, sender and active provider credentials from
+a single read. Retries reuse that snapshot. The worker never falls back to the
+other provider.
 
-The sender must be permitted by your Resend account. HTTPS is required for the
+When an administrator turns email off, requests for new email links return 403
+before replacing existing tokens. Registration and account changes that require
+email verification cannot complete. Sign-in for verified accounts and links
+already issued continue to work. Reactivating a provider resumes new requests.
+
+The sender must be permitted by your provider. HTTPS is required for the
 frontend URL except on localhost. CORS allows the configured frontend origin,
 Authorization and Content-Type headers, and the methods used by these routes.
-The API sends mail through Resend's HTTPS API; SMTP configuration is not used.
 
 ## Public routes
 
@@ -94,10 +117,12 @@ email-change links after one hour. Reissuing a token invalidates its predecessor
 for that user and purpose. Consumption is atomic and single-use; a token cannot
 be used for another purpose. Reset tokens do not verify an unverified account.
 
-The email worker has a bounded in-memory queue, retries transient failures up to
-three attempts using the same Resend idempotency key, and drains on graceful
-shutdown for up to 45 seconds. A crash or a full queue can lose an unsent email;
-requesting a resend/recovery email creates a new token. Raw action tokens are
+The email worker has a bounded in-memory queue and makes up to three attempts.
+Resend retries transient errors using the same idempotency key. SMTP retries only
+explicit temporary rejections because a timeout may occur after acceptance.
+The worker drains on graceful shutdown for up to 45 seconds. A crash or a full
+queue can lose an unsent email. Requesting another email creates a new token.
+Raw action tokens are
 never stored in PostgreSQL, including in an email outbox.
 
 ## Profile and sessions

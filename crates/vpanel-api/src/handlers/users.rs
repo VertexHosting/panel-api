@@ -2,7 +2,7 @@ use crate::{
     db::auth::{admin::Account, users::DirectoryUser},
     extractors::{json::Json, path::SnowflakePath},
     extractors::{
-        pagination::Pagination,
+        pagination::MemberSearch,
         permissions::{Member, Require},
     },
     permissions::Permission,
@@ -22,34 +22,21 @@ pub struct Output<T> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Lookup {
-    q: String,
+    q: Option<String>,
     limit: Option<i64>,
+    role_id: Option<i64>,
 }
 
 type Viewer = Require<{ Permission::UsersView as u16 }>;
 type Session = super::sessions::Output;
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Search {
-    q: Option<String>,
-    limit: Option<i64>,
-    before: Option<String>,
-}
-
 pub async fn list(
     State(state): State<AppState>,
     _access: Require<{ Permission::UsersView as u16 }>,
-    input: Result<Query<Search>, axum::extract::rejection::QueryRejection>,
+    input: Result<Query<MemberSearch>, axum::extract::rejection::QueryRejection>,
 ) -> Result<ApiResponse<Output<Account>>, ApiError> {
     let Query(input) = input.map_err(|_| ApiError::BadRequest("Invalid user search"))?;
-    let pagination = Pagination::new(input.before.as_deref(), input.limit)?;
-    let search = input.q.as_deref().unwrap_or("").trim();
-    if search.chars().count() > 254 {
-        return Err(ApiError::BadRequest(
-            "Search must be at most 254 characters",
-        ));
-    }
+    let (pagination, search) = input.parse()?;
     let mut users = state
         .services
         .users
@@ -75,17 +62,36 @@ pub async fn lookup(
         actor.require(Permission::InstancesAssign)?;
     }
     let Query(input) = input.map_err(|_| ApiError::BadRequest("Invalid user lookup query"))?;
-    let query = input.q.trim();
-    if !(2..=254).contains(&query.chars().count()) {
-        return Err(ApiError::BadRequest(
-            "Search must contain between 2 and 254 characters",
-        ));
+    let query = match input.q.as_deref() {
+        Some(value) => {
+            let query = value.trim().trim_start_matches('@');
+            if !(2..=254).contains(&query.chars().count()) {
+                return Err(ApiError::BadRequest(
+                    "Search must contain between 2 and 254 characters",
+                ));
+            }
+            query
+        }
+        None => {
+            actor.require(Permission::UsersView)?;
+            ""
+        }
+    };
+    if let Some(role_id) = input.role_id {
+        actor.require(Permission::RolesViewMembers)?;
+        if role_id <= 0 {
+            return Err(ApiError::BadRequest("Invalid role ID"));
+        }
     }
     let limit = input.limit.unwrap_or(10);
     if !(1..=20).contains(&limit) {
         return Err(ApiError::BadRequest("limit must be between 1 and 20"));
     }
-    let users = state.services.users.lookup(query, limit).await?;
+    let users = state
+        .services
+        .users
+        .lookup(query, limit, input.role_id)
+        .await?;
     Ok(ApiResponse::ok(Output {
         users,
         next_cursor: None,

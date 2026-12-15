@@ -19,6 +19,17 @@ pub(crate) struct Delivery {
 }
 
 impl AuthService {
+    pub(super) async fn require_mail<'e>(
+        executor: impl sqlx::Executor<'e, Database = sqlx::Postgres>,
+    ) -> Result<(), Error> {
+        if !crate::db::panel_settings::mail_enabled(executor).await? {
+            return Err(Error::Forbidden(
+                "Email delivery is off. Contact a panel administrator.",
+            ));
+        }
+        Ok(())
+    }
+
     pub(crate) async fn issue_verification(
         &self,
         transaction: &mut TransactionHandle<'_>,
@@ -26,6 +37,8 @@ impl AuthService {
         email: &str,
         purpose: Purpose,
     ) -> Result<Delivery, Error> {
+        // Keep account changes and token replacement from committing without delivery.
+        Self::require_mail(&mut **transaction).await?;
         let token = Token::verification()?;
         let id = self.ids.next()?;
 

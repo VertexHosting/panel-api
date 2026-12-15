@@ -7,7 +7,7 @@ Roles grant panel-wide capabilities. Workspace permissions control what members 
 1. Open [Roles](/admin/roles) and choose **New role**. Give it a clear name such as `Audit reviewer` and choose **Create role**.
 2. Open the new role. Under **Permissions**, search for **Admin access** and **Audit log view** in turn. Enable both. The first opens Administration. The second lets the reviewer read audit events.
 3. Save the changes. Drag the role into the intended position below your own highest role.
-4. Open the role’s **Members** tab. Under **Assign member**, search by username or email, verify the account and confirm **Assign role**.
+4. Open the role’s **Members** tab. Search existing members by name or username. To add someone, choose **Assign member** and search by name, @username or email. Check the account and confirm **Assign role**.
 
 Opening Administration alone doesn’t grant control of its tools. When a page is missing, check both panel access and the corresponding view permission.
 

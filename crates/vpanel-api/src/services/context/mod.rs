@@ -23,14 +23,15 @@ pub struct Change {
     pub details: Value,
 }
 
+/// Shared database access, Snowflake IDs, permission checks and audit logging.
 #[derive(Clone)]
-pub struct InventoryService {
+pub struct ServiceContext {
     pool: PgPool,
     ids: IdService,
     access: AccessService,
 }
 
-impl InventoryService {
+impl ServiceContext {
     pub fn new(pool: PgPool, ids: IdService, access: AccessService) -> Self {
         Self { pool, ids, access }
     }

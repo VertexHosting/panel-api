@@ -50,33 +50,43 @@ macro_rules! inventory {
     };
 }
 
+#[derive(serde::Deserialize)]
+pub struct Filter {
+    vnode_id: Option<i64>,
+    before: Option<i64>,
+    workspace_id: Option<i64>,
+    #[serde(default)]
+    personal: bool,
+    #[serde(default)]
+    favorites: bool,
+}
+
 pub async fn list(
     pool: &sqlx::PgPool,
     viewer: Viewer,
-    node: Option<i64>,
-    before: Option<i64>,
-    workspace: Option<i64>,
-    personal: bool,
+    filter: Filter,
 ) -> Result<Vec<Instance>, sqlx::Error> {
-    // The cursor is still an instance ID. Look up its sort group once per page.
+    // A favorites-only cursor stays in the starred group even after an unstar.
     sqlx::query_as(inventory!(
         "AND ($3::bigint IS NULL OR i.vnode_id = $3)
          AND ($4::bigint IS NULL OR (f.instance_id IS NOT NULL, i.id) < (
-             EXISTS (
+             $7::boolean OR EXISTS (
                  SELECT 1 FROM instance_favorites
                  WHERE user_id = $1 AND instance_id = $4
              ), $4
          ))
          AND ($5::bigint IS NULL OR w.id = $5)
          AND (NOT $6 OR (NOT $2 AND i.owner_id = $1))
+         AND (NOT $7 OR f.instance_id IS NOT NULL)
          ORDER BY is_favorite DESC, i.id DESC LIMIT 101"
     ))
     .bind(viewer.user_id())
     .bind(viewer.is_admin())
-    .bind(node)
-    .bind(before)
-    .bind(workspace)
-    .bind(personal)
+    .bind(filter.vnode_id.filter(|_| viewer.is_admin()))
+    .bind(filter.before)
+    .bind(filter.workspace_id)
+    .bind(filter.personal)
+    .bind(filter.favorites)
     .fetch_all(pool)
     .await
 }
@@ -145,6 +155,16 @@ pub async fn insert(
     .bind(kind)
     .execute(&mut **tx)
     .await?;
+    Ok(result.rows_affected() == 1)
+}
+
+pub async fn rename(tx: &mut Transaction<'_>, id: i64, name: &str) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query("UPDATE instances SET name = $2 WHERE id = $1")
+        .bind(id)
+        .bind(name)
+        .execute(&mut **tx)
+        .await?;
+
     Ok(result.rows_affected() == 1)
 }
 

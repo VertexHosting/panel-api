@@ -1,22 +1,48 @@
+mod smtp;
+
 use super::setting;
 use crate::error::{Error, Result};
+use serde::{Deserialize, Serialize};
+pub use smtp::{Security, SmtpConfig};
 use url::Url;
 use zeroize::Zeroizing;
 
 pub const RESEND_ENDPOINT: &str = "https://api.resend.com/emails";
 
-/// Environment values are read only while seeding an empty installation.
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize, Serialize, sqlx::Type)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
+pub enum Provider {
+    Resend,
+    Smtp,
+    Disabled,
+}
+
+pub enum Delivery {
+    Resend(Zeroizing<String>),
+    Smtp(SmtpConfig, Option<Zeroizing<String>>),
+    Disabled,
+}
+
 pub struct MailConfig {
-    pub api_key: Zeroizing<String>,
+    pub delivery: Delivery,
     pub sender_address: String,
     pub sender_name: String,
     pub frontend_url: Url,
 }
 
 impl MailConfig {
+    /// Environment values are read only while seeding an empty installation.
     pub fn load() -> Result<Self> {
-        let api_key = Zeroizing::new(required("RESEND_API_KEY")?);
-        validate_key(&api_key).map_err(Error::Configuration)?;
+        let delivery = match setting("MAIL_PROVIDER", "resend")?.as_str() {
+            "resend" => {
+                let key = Zeroizing::new(required("RESEND_API_KEY")?);
+                validate_key(&key).map_err(Error::Configuration)?;
+                Delivery::Resend(key)
+            }
+            "smtp" => smtp::load()?,
+            _ => return Err(Error::Configuration("MAIL_PROVIDER must be resend or smtp")),
+        };
 
         let sender_address =
             address(&required("EMAIL_FROM_ADDRESS")?).map_err(Error::Configuration)?;
@@ -26,7 +52,7 @@ impl MailConfig {
             .map_err(Error::Configuration)?;
 
         Ok(Self {
-            api_key,
+            delivery,
             sender_address,
             sender_name,
             frontend_url,

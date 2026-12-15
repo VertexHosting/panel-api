@@ -8,7 +8,7 @@ use crate::{
     permissions::{Bitfield, Permission, workspaces as grants},
     services::{
         access,
-        inventory::{Change, Error, InventoryService},
+        context::{Change, Error, ServiceContext},
         sessions::Principal,
     },
 };
@@ -39,7 +39,7 @@ pub struct Details {
 
 #[derive(Clone)]
 pub struct WorkspaceService {
-    inventory: InventoryService,
+    context: ServiceContext,
 }
 
 fn name(input: &str) -> Result<&str, Error> {
@@ -90,12 +90,12 @@ impl Workspace {
 }
 
 impl WorkspaceService {
-    pub fn new(inventory: InventoryService) -> Self {
-        Self { inventory }
+    pub fn new(context: ServiceContext) -> Self {
+        Self { context }
     }
 
     pub async fn list(&self, user: i64) -> Result<Vec<Workspace>, Error> {
-        workspaces::visible(self.inventory.pool(), user, None)
+        workspaces::visible(self.context.pool(), user, None)
             .await?
             .into_iter()
             .map(|w| Workspace::new(w, user))
@@ -106,10 +106,10 @@ impl WorkspaceService {
         let q = query.trim().trim_start_matches('@');
         if !(2..=100).contains(&q.chars().count()) {
             return Err(Error::Validation(
-                "Search by workspace name, ID or owner username",
+                "Search by workspace name, ID, owner name or username",
             ));
         }
-        Ok(workspaces::lookup(self.inventory.pool(), q).await?)
+        Ok(workspaces::lookup(self.context.pool(), q).await?)
     }
 
     async fn workspace(tx: &mut Transaction<'_>, user: i64, id: i64) -> Result<Workspace, Error> {
@@ -122,7 +122,7 @@ impl WorkspaceService {
     }
 
     pub async fn details(&self, user: i64, id: i64) -> Result<Details, Error> {
-        let mut tx = self.inventory.pool().begin().await?;
+        let mut tx = self.context.pool().begin().await?;
         let workspace = Self::workspace(&mut tx, user, id).await?;
         let mut details = Details {
             grantable: workspace.delegation_limit(&mut tx, id, user).await?,
@@ -147,9 +147,9 @@ impl WorkspaceService {
 
     pub async fn create(&self, principal: &Principal, input: &str) -> Result<Workspace, Error> {
         let name = name(input)?;
-        let (mut tx, actor) = self.inventory.authorized(principal).await?;
+        let (mut tx, actor) = self.context.authorized(principal).await?;
         actor.require(Permission::WorkspacesCreate)?;
-        let id = self.inventory.next_id()?;
+        let id = self.context.next_id()?;
         workspaces::create(&mut tx, id, principal.user_id, name).await?;
         let workspace = Self::workspace(&mut tx, principal.user_id, id).await?;
         self.finish(tx, principal, id, "workspace.created", json!({}))
@@ -159,7 +159,7 @@ impl WorkspaceService {
 
     pub async fn rename(&self, principal: &Principal, id: i64, input: &str) -> Result<(), Error> {
         let name = name(input)?;
-        let (mut tx, _) = self.inventory.authorized(principal).await?;
+        let (mut tx, _) = self.context.authorized(principal).await?;
         Self::workspace(&mut tx, principal.user_id, id)
             .await?
             .require(grants::RENAME)?;
@@ -169,7 +169,7 @@ impl WorkspaceService {
     }
 
     pub async fn delete(&self, principal: &Principal, id: i64) -> Result<(), Error> {
-        let (mut tx, _) = self.inventory.authorized(principal).await?;
+        let (mut tx, _) = self.context.authorized(principal).await?;
         if !Self::workspace(&mut tx, principal.user_id, id)
             .await?
             .is_owner
@@ -200,7 +200,7 @@ impl WorkspaceService {
             action,
             details,
         };
-        self.inventory.record(&mut tx, change).await?;
+        self.context.record(&mut tx, change).await?;
         tx.commit().await?;
         Ok(())
     }

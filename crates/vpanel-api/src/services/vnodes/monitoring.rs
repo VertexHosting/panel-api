@@ -3,7 +3,7 @@ use super::{
     metrics::{Bridge, GuestSample, HostSample, Pools},
     transport::Failure,
 };
-use crate::{db::vnodes::credentials, services::inventory::Error};
+use crate::{db::vnodes::credentials, services::context::Error};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -102,7 +102,7 @@ impl VNodeService {
         let mut after = None;
         let mut jobs = JoinSet::new();
         loop {
-            let rows = credentials::ids(self.inventory.pool(), after).await?;
+            let rows = credentials::ids(self.context.pool(), after).await?;
             if rows.is_empty() {
                 break;
             }
@@ -283,7 +283,7 @@ impl VNodeService {
         let connection = self.connect(&self.credentials(id).await?).await?;
         let mut sample: GuestSample = connection.get("/instances/stats").await?;
         if include_registrations {
-            sample.registrations = crate::db::instances::registrations(self.inventory.pool(), id)
+            sample.registrations = crate::db::instances::registrations(self.context.pool(), id)
                 .await?
                 .into_iter()
                 .collect();

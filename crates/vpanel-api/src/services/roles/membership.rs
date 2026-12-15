@@ -31,14 +31,15 @@ impl RoleService {
         role_id: i64,
         before: Option<i64>,
         limit: i64,
+        search: &str,
     ) -> Result<Vec<membership::Member>, Error> {
         let role = self.get(role_id).await?;
 
         if role.kind == Kind::Everyone {
-            return Ok(membership::everyone(&self.pool, before, limit).await?);
+            return Ok(membership::everyone(&self.pool, before, limit, search).await?);
         }
 
-        Ok(membership::list(&self.pool, role_id, before, limit).await?)
+        Ok(membership::list(&self.pool, role_id, before, limit, search).await?)
     }
 
     pub async fn assign(

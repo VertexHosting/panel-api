@@ -1,7 +1,7 @@
 use super::{VNodeService, token_context};
 use crate::{
     db::vnodes::credentials,
-    services::inventory::{Error, validation::private_address},
+    services::context::{Error, validation::private_address},
 };
 use reqwest::{Client, Method, Response, StatusCode, redirect::Policy};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -51,7 +51,7 @@ pub struct Connection {
 
 impl VNodeService {
     pub(super) async fn credentials(&self, id: i64) -> Result<credentials::Credentials, Error> {
-        credentials::get(self.inventory.pool(), id)
+        credentials::get(self.context.pool(), id)
             .await?
             .ok_or(Error::NotFound("vNode not found"))
     }

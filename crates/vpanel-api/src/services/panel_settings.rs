@@ -5,18 +5,18 @@ pub use credentials::{delivery, initialize};
 pub use recovery::set_frontend_url;
 
 use crate::{
-    config::mail,
+    config::mail::{self, Provider, SmtpConfig},
     db::panel_settings::{self, Settings},
     permissions::Permission,
+    security::secret::SecretString,
     services::{
         encryption::EncryptionService,
-        inventory::{Change, Error, InventoryService},
+        context::{Change, Error, ServiceContext},
         sessions::Principal,
     },
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use zeroize::Zeroizing;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -25,7 +25,12 @@ pub struct Update {
     frontend_url: Option<String>,
     email_from_address: Option<String>,
     email_from_name: Option<String>,
-    resend_api_key: Option<String>,
+    resend_api_key: Option<SecretString>,
+    mail_provider: Option<Provider>,
+    smtp: Option<SmtpConfig>,
+    smtp_password: Option<SecretString>,
+    #[serde(default)]
+    clear_smtp: bool,
 }
 
 // Only this projection can leave the API. Never serialize the database record.
@@ -35,7 +40,10 @@ pub struct Output {
     frontend_url: String,
     email_from_address: String,
     email_from_name: String,
+    mail_provider: Provider,
     resend_configured: bool,
+    smtp: Option<SmtpConfig>,
+    smtp_password_configured: bool,
 }
 
 impl From<Settings> for Output {
@@ -45,38 +53,51 @@ impl From<Settings> for Output {
             frontend_url: settings.frontend_url,
             email_from_address: settings.email_from_address,
             email_from_name: settings.email_from_name,
-            resend_configured: !settings.resend_api_key_encrypted.is_empty(),
+            mail_provider: settings.mail_provider,
+            resend_configured: settings.resend_api_key_encrypted.is_some(),
+            smtp: settings.smtp_config.map(|config| config.0),
+            smtp_password_configured: settings.smtp_password_encrypted.is_some(),
         }
     }
 }
 
 pub struct SettingsService {
-    inventory: InventoryService,
+    context: ServiceContext,
     encryption: EncryptionService,
 }
 
 impl SettingsService {
-    pub fn new(inventory: InventoryService, encryption: EncryptionService) -> Self {
+    pub fn new(context: ServiceContext, encryption: EncryptionService) -> Self {
         Self {
-            inventory,
+            context,
             encryption,
         }
     }
 
     pub async fn current(&self) -> Result<Output, Error> {
-        Ok(panel_settings::current(self.inventory.pool()).await?.into())
+        Ok(panel_settings::current(self.context.pool()).await?.into())
+    }
+
+    pub async fn check_smtp(&self, revision: &str) -> Result<(), Error> {
+        let settings = panel_settings::current(self.context.pool()).await?;
+        if settings.revision.to_string() != revision {
+            return Err(Error::Conflict("Settings changed. Reload before checking."));
+        }
+        let (config, password) = credentials::load_smtp(&settings, &self.encryption)?;
+        crate::integrations::mail::smtp::check(&config, password.as_ref().map(|p| p.as_str()))
+            .await
+            .map_err(Error::Validation)
     }
 
     pub async fn origin(&self) -> Result<String, Error> {
-        let value = panel_settings::frontend_url(self.inventory.pool()).await?;
+        let value = panel_settings::frontend_url(self.context.pool()).await?;
         let url = mail::frontend(&value).map_err(Error::Validation)?;
         Ok(url.origin().ascii_serialization())
     }
 
     pub async fn update(&self, user: &Principal, input: Update) -> Result<Output, Error> {
-        let key = input.resend_api_key.map(Zeroizing::new);
         let (mut tx, actor) = self
-            .inventory
+            .context
             .begin(user, Permission::PanelConfigView)
             .await?;
 
@@ -86,8 +107,15 @@ impl SettingsService {
         if input.email_from_address.is_some() || input.email_from_name.is_some() {
             actor.require(Permission::PanelConfigEmail)?;
         }
-        if key.is_some() {
+        if input.resend_api_key.is_some() {
             actor.require(Permission::PanelConfigResendKey)?;
+        }
+        let editing_smtp = input.smtp.is_some() || input.smtp_password.is_some();
+        if editing_smtp || input.clear_smtp {
+            actor.require(Permission::PanelConfigSmtp)?;
+        }
+        if input.mail_provider.is_some() {
+            actor.require(Permission::PanelConfigMailProvider)?;
         }
 
         let mut settings = panel_settings::current(&mut *tx).await?;
@@ -110,12 +138,48 @@ impl SettingsService {
             settings.email_from_name = mail::name(&value).map_err(Error::Validation)?;
             fields.push("email_from_name");
         }
-        if let Some(value) = key {
-            mail::validate_key(&value).map_err(Error::Validation)?;
-            settings.resend_api_key_encrypted = self
-                .encryption
-                .encrypt(&credentials::context(settings.id), value.as_bytes())?;
+        if let Some(value) = input.resend_api_key {
+            mail::validate_key(value.expose()).map_err(Error::Validation)?;
+            settings.resend_api_key_encrypted = Some(self.encryption.encrypt(
+                &credentials::context(settings.id),
+                value.expose().as_bytes(),
+            )?);
             fields.push("resend_api_key");
+        }
+        if input.clear_smtp {
+            if editing_smtp {
+                return Err(Error::Validation("Cannot edit and remove SMTP together"));
+            }
+            if input.mail_provider.unwrap_or(settings.mail_provider) == Provider::Smtp {
+                return Err(Error::Validation(
+                    "Switch to Resend or turn off email before removing SMTP",
+                ));
+            }
+            if settings.smtp_config.take().is_none() {
+                return Err(Error::Conflict("SMTP is already removed"));
+            }
+            if settings.smtp_password_encrypted.take().is_some() {
+                fields.push("smtp_password");
+            }
+            fields.push("smtp");
+        } else if editing_smtp {
+            let smtp = input
+                .smtp
+                .or_else(|| settings.smtp_config.as_deref().cloned())
+                .ok_or(Error::Validation("Enter the SMTP server settings"))?;
+            let password = input.smtp_password.as_ref().map(SecretString::expose);
+            if password.is_some()
+                || (smtp.username.is_empty() && settings.smtp_password_encrypted.is_some())
+            {
+                fields.push("smtp_password");
+            }
+            credentials::save_smtp(&mut settings, smtp, password, &self.encryption)?;
+            fields.push("smtp");
+        }
+        if let Some(provider) = input.mail_provider {
+            settings.mail_provider = provider;
+            credentials::provider(provider, &settings, &self.encryption)?;
+            fields.push("mail_provider");
         }
 
         if fields.is_empty() {
@@ -125,14 +189,18 @@ impl SettingsService {
             .await?
             .ok_or(Error::Conflict("Settings changed. Reload before saving."))?;
 
-        self.inventory
+        self.context
             .record(
                 &mut tx,
                 Change {
                     actor_id: user.user_id,
                     resource: "panel_settings",
                     resource_id: settings.id,
-                    action: "panel_settings.updated",
+                    action: if input.clear_smtp {
+                        "panel_settings.smtp_removed"
+                    } else {
+                        "panel_settings.updated"
+                    },
                     details: json!({"fields": fields}),
                 },
             )

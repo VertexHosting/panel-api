@@ -20,6 +20,33 @@ pub struct Pagination {
     pub limit: i64,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemberSearch {
+    before: Option<String>,
+    limit: Option<i64>,
+    q: Option<String>,
+}
+
+impl MemberSearch {
+    pub fn parse(&self) -> Result<(Pagination, &str), ApiError> {
+        let pagination = Pagination::new(self.before.as_deref(), self.limit)?;
+        let query = self
+            .q
+            .as_deref()
+            .unwrap_or("")
+            .trim()
+            .trim_start_matches('@');
+        if query.chars().count() > 254 {
+            return Err(ApiError::BadRequest(
+                "Search must be at most 254 characters",
+            ));
+        }
+
+        Ok((pagination, query))
+    }
+}
+
 impl<S: Send + Sync> FromRequestParts<S> for Pagination {
     type Rejection = ApiError;
 

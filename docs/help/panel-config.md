@@ -6,11 +6,26 @@ A preset stores the layout, the panel name and whether new users can register. O
 
 Open [Panel config](/admin/config) and find **Email and frontend**. These settings apply to every preset. Each button requires a separate permission.
 
-- **Edit sender** changes the address and optional name people see on account emails. Use a domain verified in Resend.
-- **Replace key** saves a new Resend API key. Check that the key can send from your chosen domain. The panel only shows whether a key is saved.
+- **Edit sender** changes the address and optional name people see on account emails. Both providers use the same sender.
+- **Add key** or **Replace key** saves a Resend API key. Check that it can send from your chosen domain.
 - **Change URL** changes the address used for account links, including password resets. Set up the new address first, then type the host to confirm. Open the new address to continue managing the panel.
 
 If a typo locks you out, a server administrator can run `vpanel-api --set-frontend-url https://panel.example.com/` with the correct address from the API configuration directory.
+
+## Switch to SMTP
+
+1. Choose **Set up SMTP** and enter the server hostname. Select **STARTTLS** (usually port 587) or **Implicit TLS** (usually port 465). Both require a valid certificate.
+2. Enter the SMTP username and password. Turn off authentication only if your relay trusts the panel host. Saving a new server keeps Resend active.
+3. Choose **Check connection**. This checks encryption and login without sending email. Check with your provider that the sender address is allowed.
+4. Choose **Change provider**, select **SMTP** and confirm. Switching back to Resend keeps the SMTP configuration.
+
+Editing an active SMTP server affects the next email. Changing the server, port, encryption mode or username requires the password again. Your role needs separate permissions to configure SMTP and to switch providers.
+
+## Remove SMTP or pause email
+
+Choose **Remove SMTP** to delete the saved connection and password from vPanel. If SMTP is active, the confirmation offers to switch to a saved Resend key. If there is no key, type **DISABLE** to confirm that all outgoing email will stop. The provider account itself stays unchanged.
+
+To keep your credentials, choose **Change provider → Off** instead. Existing users can still sign in. New registrations, account setup, password resets and email changes need email delivery. Choose a configured provider to resume them.
 
 ## Preview a layout
 

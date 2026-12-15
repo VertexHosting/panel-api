@@ -10,7 +10,9 @@ A personal instance belongs to one account. A workspace lets you share several i
 
 ## Invite someone
 
-Choose **Invite**. Enter the exact username, @username or email address of an existing, verified account. Pick only the permissions they need and select **Send invitation**.
+Choose **Invite**. Enter the exact username, @username or email address of an existing, verified account. If you have account lookup access, you can also search by name and select a result. Pick only the permissions they need and select **Send invitation**.
+
+Search the **Members** tab by name or @username to find an owner, member or pending invitation.
 
 The recipient opens [Workspaces](/workspaces), expands **Review access**, then chooses **Accept** or **Decline**. Invitations expire after seven days. You can revoke a pending invitation from **Members**.
 

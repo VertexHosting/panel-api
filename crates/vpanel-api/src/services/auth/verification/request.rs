@@ -73,6 +73,8 @@ impl AuthService {
 
     async fn request_verification(&self, email: String, purpose: Purpose) -> Result<(), Error> {
         let email = validation::email(&email)?;
+        // Return the same disabled response whether or not this account exists.
+        Self::require_mail(&self.pool).await?;
         self.limits.check(purpose.as_str(), &email, 3, 900).await?;
 
         let Some(user) = users::by_email(&self.pool, &email).await? else {

@@ -11,7 +11,7 @@ use crate::{
     db::{Transaction, vnode_locations, vnodes},
     services::{
         encryption::{Context, EncryptionService},
-        inventory::{Error, InventoryService},
+        context::{Error, ServiceContext},
     },
 };
 
@@ -23,15 +23,15 @@ const TOKEN_PURPOSE: &str = "vnodes.api_token";
 
 #[derive(Clone)]
 pub struct VNodeService {
-    inventory: InventoryService,
+    context: ServiceContext,
     encryption: EncryptionService,
     monitor: monitoring::Monitor,
 }
 
 impl VNodeService {
-    pub fn new(inventory: InventoryService, encryption: EncryptionService) -> Self {
+    pub fn new(context: ServiceContext, encryption: EncryptionService) -> Self {
         Self {
-            inventory,
+            context,
             encryption,
             monitor: monitoring::Monitor::new(),
         }
@@ -45,7 +45,7 @@ impl VNodeService {
         maintenance_mode: Option<bool>,
     ) -> Result<Vec<VNode>, Error> {
         Ok(vnodes::list(
-            self.inventory.pool(),
+            self.context.pool(),
             before,
             limit,
             location_id,
@@ -55,7 +55,7 @@ impl VNodeService {
     }
 
     pub async fn get(&self, id: i64) -> Result<VNode, Error> {
-        vnodes::get(self.inventory.pool(), id)
+        vnodes::get(self.context.pool(), id)
             .await?
             .ok_or(Error::NotFound("vNode not found"))
     }

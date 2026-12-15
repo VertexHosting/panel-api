@@ -3,7 +3,7 @@ use crate::{
     db::vnode_locations::mutations,
     permissions::Permission,
     services::{
-        inventory::{Change, Error, validation},
+        context::{Change, Error, validation},
         sessions::Principal,
     },
 };
@@ -24,10 +24,10 @@ impl LocationService {
         let slug = validation::slug(&input.slug)?;
 
         let (mut transaction, _) = self
-            .inventory
+            .context
             .begin(principal, Permission::LocationsCreate)
             .await?;
-        let id = self.inventory.next_id()?;
+        let id = self.context.next_id()?;
 
         let location = mutations::create(
             &mut transaction,
@@ -42,7 +42,7 @@ impl LocationService {
         )
         .await?;
 
-        self.inventory
+        self.context
             .record(
                 &mut transaction,
                 Change {

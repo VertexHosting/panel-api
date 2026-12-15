@@ -1,5 +1,5 @@
 use crate::services::{
-    inventory::Error,
+    context::Error,
     vnodes::{metrics::PortPool, transport::Connection},
 };
 use serde::Deserialize;

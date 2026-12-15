@@ -21,23 +21,37 @@ Switching views keeps the same session and uses the destination's permissions.
 | POST /vnodes/{node}/instances/import | instances.view, vnodes.view, instances.import |
 | POST /blueprints/inspect | instances.view, instances.reinstall |
 | PUT /instances/{id} | instances.view, instances.assign |
+| PUT /instances/{id}/name | instances.view, instances.rename |
 | DELETE /instances/{id} | instances.view, instances.delete |
 | DELETE /instances/{id}/registration | instances.view, instances.forget |
 | GET /me/instances or /me/instances/{id} | Personal owner, workspace owner or member with instance visibility |
 | PUT /me/instances/{id} | Personal or workspace owner moving between their own destinations |
+| PUT /me/instances/{id}/name | Personal or workspace owner, or a member with permission to view and rename this instance |
 
 List pages hold 100 entries. Pass the returned `next_cursor` as `before`.
-Admins can filter by `vnode_id`. Import accepts `{"remote_id":"…"}` from
-`GET /vnodes/{node}/instances/stats`. It reads details without changing Incus.
+Admins can filter by `vnode_id`. For import, take the remote ID from
+`GET /vnodes/{node}/instances/stats` and send `{"remote_id":"…","name":"api-01"}`.
+Import reads details without changing Incus.
 Unregister only after the remote status endpoint returns 404. Stop a guest
 before deleting. A vNode registration cannot be deleted while it has guests.
 
-Use `GET /users/lookup?q=…` to find an active user by username or email.
+Use `GET /users/lookup?q=…` to find an active user by name, username or email.
 PUT `{"owner_id":"123"}` to assign a verified account, `{"workspace_id":"456"}`
 to assign a [workspace](workspaces.md), or `{"owner_id":""}` to revoke.
 Only one destination can be active. Treat assignment rights as equivalent to
 root on every guest. Reassigning does not remove existing SSH keys, processes
 or files. Rebuild or sanitize a guest before transferring it between customers.
+
+## Display names
+
+Send `{"name":"api-02"}` to either rename route. Creation, import and rename
+use the same rules. Names must have 1–100 characters after trimming and cannot
+contain control characters. Duplicates are allowed. Use the panel ID for lookups.
+
+vPanel stores one name shared by everyone with access. A rename leaves the
+hostname, Incus name, IDs and running processes alone. It works without a live
+connection to vNode. Each change records `old_name` and `new_name` in the
+`instance.renamed` audit event.
 
 ## Create
 

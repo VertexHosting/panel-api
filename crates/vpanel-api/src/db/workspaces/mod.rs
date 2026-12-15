@@ -49,8 +49,15 @@ pub async fn lookup(pool: &PgPool, query: &str) -> Result<Vec<Destination>, sqlx
         "SELECT w.id::text, w.name, u.username AS owner, u.name AS owner_name
          FROM workspaces w JOIN users u ON u.id = w.owner_id
          WHERE u.deleted_at IS NULL AND u.acc_disabled_at IS NULL
-           AND (w.id::text = $1 OR strpos(lower(w.name), lower($1)) > 0 OR lower(u.username) = lower($1))
-         ORDER BY w.id::text = $1 DESC, w.name, w.id LIMIT 15",
+           AND (w.id::text = $1 OR strpos(lower(w.name), lower($1)) > 0
+               OR strpos(lower(u.username), lower($1)) > 0 OR strpos(lower(u.name), lower($1)) > 0)
+         ORDER BY CASE
+             WHEN w.id::text = $1 THEN 0
+             WHEN lower($1) IN (lower(w.name), lower(u.username), lower(u.name)) THEN 1
+             WHEN starts_with(lower(w.name), lower($1)) OR starts_with(lower(u.username), lower($1))
+                 OR starts_with(lower(u.name), lower($1)) THEN 2
+             ELSE 3
+         END, lower(w.name), w.id LIMIT 15",
     )
     .bind(query)
     .fetch_all(pool)

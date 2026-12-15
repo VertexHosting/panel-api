@@ -20,7 +20,7 @@ A workspace owner gets full guest access. Its members get their workspace permis
 
 ## Recover after a timeout
 
-Check [Instances](/admin/instances) and **vNodes → Instances → vNode inventory** before trying again. If the guest exists on the host and has no panel registration, choose **Import into panel**. If it already has a registration, open it and [check provisioning](/help/provisioning).
+Check [Instances](/admin/instances) and **vNodes → Instances → vNode inventory** before trying again. If the guest exists on the host and has no panel registration, choose **Import into panel**, enter a display name and select **Import**. If it already has a registration, open it and [check provisioning](/help/provisioning).
 
 ## Change limits or retire a guest
 

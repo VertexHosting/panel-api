@@ -4,7 +4,7 @@ use crate::{
     permissions::Permission,
     services::{
         access::Actor,
-        inventory::{Change, Error},
+        context::{Change, Error},
         vnodes::{networking::GuestNetwork, transport::Failure},
     },
 };
@@ -62,7 +62,7 @@ impl VNodeService {
         if apps.is_empty() {
             return Ok(());
         }
-        let saved = preferences::primary(self.inventory.pool(), id).await?;
+        let saved = preferences::primary(self.context.pool(), id).await?;
         // A deletion or reinstall must never silently select an unrelated app by ID order.
         for app in apps {
             let app_id = app["id"].as_str().ok_or(Failure::InvalidResponse)?;
@@ -115,7 +115,7 @@ impl VNodeService {
             }
         };
 
-        let (mut tx, current) = self.inventory.authorized(&actor.principal).await?;
+        let (mut tx, current) = self.context.authorized(&actor.principal).await?;
         let viewer = scope.viewer(&current)?;
         let row = instances::get(&mut *tx, id, viewer)
             .await?
@@ -140,7 +140,7 @@ impl VNodeService {
                 )
             }
         };
-        self.inventory
+        self.context
             .record(
                 &mut tx,
                 Change {

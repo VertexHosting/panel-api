@@ -124,12 +124,15 @@ standard kaomoji envelope. All IDs and permission bitfields are JSON strings.
 | PATCH | `/roles/{id}` | `roles.update` for metadata, `roles.update_permissions` for grants; both if both change |
 | DELETE | `/roles/{id}` | `roles.delete` |
 | PATCH | `/roles/{id}/position` | `roles.reorder` |
-| GET | `/roles/{id}/members` | `roles.view_members` |
+| GET | `/roles/{id}/members?q=…&before=…&limit=…` | `roles.view_members` |
 | GET | `/users/{user_id}/roles` | `members.view_roles` |
 | GET | `/users/{user_id}/permissions` | `members.view_permissions` |
 | PUT | `/users/{user_id}/roles/{role_id}` | `roles.assign` |
 | DELETE | `/users/{user_id}/roles/{role_id}` | `roles.revoke` |
 | GET | `/access/audit-log` | `audit_log.view` |
+
+The optional member filter matches display names and usernames, including
+`@username`. The filter runs before pagination and never searches email addresses.
 
 Create returns 201. Assign/revoke are idempotent. Deleting a custom role also
 removes its explicit assignments. Hierarchy and grant-subset checks still apply
@@ -273,7 +276,10 @@ require both grants plus the extra permissions shown below. Paths start at `/v1`
 Search matches names, usernames and email addresses, including disabled accounts.
 Use `next_cursor` as the next request’s `before`. The separate assignment lookup
 `GET /users/lookup?q=…` requires `roles.assign` or both `instances.view` and
-`instances.assign` and excludes disabled accounts.
+`instances.assign` and excludes disabled accounts. It ranks exact matches before
+prefixes and other partial matches. Omit `q` for recently created accounts
+(also requires `users.view`). Include `role_id` to see an `assigned` flag for
+explicit role assignments (also requires `roles.view_members`).
 
 Create with `name`, `username` and `email` to send a one-time setup link.
 Adding `password` requires the recipient to verify their address before login.
@@ -315,8 +321,9 @@ requires `panel_config.delete` (156) and an inactive preset.
 ### Email and frontend
 
 `GET /v1/panel-config/settings` requires `admin.access` and `panel_config.view`.
-It returns `frontend_url`, `email_from_name`, `email_from_address`, a boolean
-`resend_configured` and a decimal string `revision`. The Resend key is write-only.
+It returns `frontend_url`, `email_from_name`, `email_from_address`, `mail_provider`,
+`smtp` (or null), `resend_configured`, `smtp_password_configured` and a decimal
+string `revision`. Both credentials are write-only.
 
 PATCH the same route with the last `revision` and the fields to change. Every
 field in the request requires its own permission in addition to the two above.
@@ -326,6 +333,26 @@ field in the request requires its own permission in addition to the two above.
 | `email_from_address`, `email_from_name` | `panel_config.email` | 157 |
 | `resend_api_key` | `panel_config.resend_key` | 158 |
 | `frontend_url` | `panel_config.frontend_url` | 159 |
+| `smtp`, `smtp_password`, `clear_smtp` and the connection check | `panel_config.smtp` | 174 |
+| `mail_provider` (`resend`, `smtp` or `disabled`) | `panel_config.mail_provider` | 175 |
+
+Save a server with a complete `smtp` object containing `host`, numeric `port`,
+`security` (`starttls` or `tls`) and `username`. Send `smtp_password` alongside
+the object when setting a login or changing its connection details. An empty
+username clears authentication. An unchanged login retains its password when
+the password field is omitted. Editing an active SMTP server takes effect on
+the next email. Anyone who can edit it can redirect password reset emails.
+
+POST `/v1/panel-config/settings/smtp/check` with the saved `revision` to check
+the connection, including authentication if configured, without sending mail.
+Each admin has five checks per minute. Selecting a delivery provider requires
+saved credentials or a configured relay. Selecting `disabled` pauses outgoing
+email and keeps both providers' settings.
+
+Set `clear_smtp` to true to delete the saved SMTP connection and password.
+Omit `smtp` and `smtp_password` in this request. When SMTP is active, also set
+`mail_provider` to `resend` or `disabled`. The API checks both permissions and
+commits the switch and removal together.
 
 Omitted fields stay unchanged. A stale revision returns 409. An unauthorized
 field rejects the entire update. Audit entries list the changed field names only.
@@ -369,9 +396,12 @@ access transaction lock, following `RoleService::begin_mutation`.
 
 ## Instances
 
-Bits 112–138 control [instance administration](instances.md). Combining
+Bits 112–139 control [instance administration](instances.md). Combining
 `instances.assign` and `instances.view` enables user and workspace lookup.
 Anyone able to reassign a guest can grant themselves guest root.
+
+`instances.rename` (139) lets admins with `instances.view` rename any instance.
+Workspace grants use the same bit in a separate mask and can be overridden per instance.
 
 ## Blueprints
 

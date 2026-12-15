@@ -13,6 +13,36 @@ use axum::extract::State;
 
 type Viewer = Require<{ Permission::PanelConfigView as u16 }>;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SmtpCheck {
+    revision: String,
+}
+
+pub async fn check_smtp(
+    State(state): State<AppState>,
+    user: Viewer,
+    Json(input): Json<SmtpCheck>,
+) -> Result<ApiResponse<()>, ApiError> {
+    user.actor.require(Permission::PanelConfigSmtp)?;
+    state
+        .services
+        .limits
+        .check(
+            "smtp-check",
+            &user.actor.principal.user_id.to_string(),
+            5,
+            60,
+        )
+        .await?;
+    state
+        .services
+        .panel_settings
+        .check_smtp(&input.revision)
+        .await?;
+    Ok(ApiResponse::ok(()))
+}
+
 pub async fn settings(
     State(state): State<AppState>,
     _: Viewer,

@@ -1,12 +1,12 @@
 mod assignment;
 pub(crate) mod blueprint;
-pub use assignment::Assignment;
 mod create;
+pub mod favorite;
 pub mod gateway;
+mod name;
 mod ports;
 pub mod preferences;
 pub mod sockets;
-pub mod favorite;
 
 use super::{VNodeService, transport::Connection};
 use crate::{
@@ -17,12 +17,14 @@ use crate::{
     permissions::{Bitfield, Permission, workspaces},
     services::{
         access::Actor,
-        inventory::{Change, Error},
+        context::{Change, Error},
     },
 };
 use serde::Serialize;
 use serde_json::json;
 
+pub use crate::db::instances::Filter;
+pub use assignment::Assignment;
 pub use create::{Create, Import, Registration};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -162,21 +164,10 @@ impl VNodeService {
         &self,
         actor: &Actor,
         scope: Scope,
-        node: Option<i64>,
-        before: Option<i64>,
-        workspace: Option<i64>,
-        personal: bool,
+        filter: Filter,
     ) -> Result<Page, Error> {
         let viewer = scope.viewer(actor)?;
-        let mut rows = instances::list(
-            self.inventory.pool(),
-            viewer,
-            node.filter(|_| scope == Scope::Admin),
-            before,
-            workspace,
-            personal,
-        )
-        .await?;
+        let mut rows = instances::list(self.context.pool(), viewer, filter).await?;
         let more = rows.len() > 100;
         rows.truncate(100);
         Ok(Page {
@@ -190,7 +181,7 @@ impl VNodeService {
 
     pub async fn instance(&self, actor: &Actor, scope: Scope, id: i64) -> Result<Instance, Error> {
         let viewer = scope.viewer(actor)?;
-        instances::get(self.inventory.pool(), id, viewer)
+        instances::get(self.context.pool(), id, viewer)
             .await?
             .ok_or(Error::NotFound("Instance not found"))
     }
@@ -205,7 +196,7 @@ impl VNodeService {
         permission: Permission,
         action: &'static str,
     ) -> Result<(Instance, Connection), Error> {
-        let (mut tx, current) = self.inventory.authorized(&actor.principal).await?;
+        let (mut tx, current) = self.context.authorized(&actor.principal).await?;
         let viewer = scope.viewer(&current)?;
         let row = instances::get(&mut *tx, id, viewer)
             .await?
@@ -225,7 +216,7 @@ impl VNodeService {
                 "vnode_id": row.vnode_id.to_string(),
             }),
         };
-        self.inventory.record(&mut tx, event).await?;
+        self.context.record(&mut tx, event).await?;
         tx.commit().await?;
         Ok((row, self.connect(&credentials).await?))
     }

@@ -51,6 +51,7 @@ pub async fn list(
     role_id: i64,
     before: Option<i64>,
     limit: i64,
+    search: &str,
 ) -> Result<Vec<Member>, sqlx::Error> {
     sqlx::query_as(
         r#"
@@ -58,12 +59,15 @@ pub async fn list(
         FROM user_roles JOIN users ON users.id = user_roles.user_id
         WHERE role_id = $1 AND ($2::bigint IS NULL OR user_roles.user_id < $2)
             AND users.deleted_at IS NULL
+            AND ($4 = '' OR strpos(lower(users.name), lower($4)) > 0
+                OR strpos(lower(users.username), lower($4)) > 0)
         ORDER BY user_roles.user_id DESC LIMIT $3
         "#,
     )
     .bind(role_id)
     .bind(before)
     .bind(limit)
+    .bind(search)
     .fetch_all(pool)
     .await
 }
@@ -72,16 +76,20 @@ pub async fn everyone(
     pool: &PgPool,
     before: Option<i64>,
     limit: i64,
+    search: &str,
 ) -> Result<Vec<Member>, sqlx::Error> {
     sqlx::query_as(
         r#"
         SELECT id AS user_id, username, name, NULL::bigint AS assigned_by, created_at AS assigned_at
         FROM users WHERE deleted_at IS NULL AND ($1::bigint IS NULL OR id < $1)
+            AND ($3 = '' OR strpos(lower(name), lower($3)) > 0
+                OR strpos(lower(username), lower($3)) > 0)
         ORDER BY id DESC LIMIT $2
         "#,
     )
     .bind(before)
     .bind(limit)
+    .bind(search)
     .fetch_all(pool)
     .await
 }

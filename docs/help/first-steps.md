@@ -9,6 +9,14 @@ Start in Overview for your own instances. Open Workspaces for anything shared wi
 3. For a team instance, open [Workspaces](/workspaces), choose the team and look under **Instances**. If an invitation is waiting, expand **Review access** and choose **Accept**.
 4. Select an instance by name. Its **Overview** shows the controls and readings available to you.
 
+Select the star beside an instance to add it to **Favorites** below **Personal instances** on [Overview](/). This works for both personal and shared instances. Select the star again to remove it.
+
+## Rename an instance
+
+Select the pencil beside the instance name, enter a display name and choose **Rename**. Everyone with access sees the change. The instance keeps running and its network addresses stay the same.
+
+Personal and workspace owners can rename their instances. If you’re a workspace member, ask the owner for **Rename instances** on the instance you need.
+
 ## What runs where?
 
 An **instance** is a container or virtual machine. You might also see it called a guest. It holds files and can run several applications. A **vNode** is the host that runs those instances.

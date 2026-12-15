@@ -7,7 +7,7 @@ use crate::{
     permissions::Permission,
     services::{
         access::Actor,
-        inventory::{Change, Error, InventoryService},
+        context::{Change, Error, ServiceContext},
         sessions::Principal,
     },
 };
@@ -16,7 +16,7 @@ use serde_json::json;
 
 #[derive(Clone)]
 pub struct PanelConfigService {
-    inventory: InventoryService,
+    context: ServiceContext,
 }
 
 #[derive(Deserialize)]
@@ -108,33 +108,33 @@ pub enum Action {
 }
 
 impl PanelConfigService {
-    pub fn new(inventory: InventoryService) -> Self {
-        Self { inventory }
+    pub fn new(context: ServiceContext) -> Self {
+        Self { context }
     }
 
     pub async fn initialize(&self) -> Result<(), Error> {
-        panel_config::initialize(self.inventory.pool(), self.inventory.next_id()?).await?;
+        panel_config::initialize(self.context.pool(), self.context.next_id()?).await?;
         self.current().await?;
         Ok(())
     }
 
     pub async fn current(&self) -> Result<PublicConfig, Error> {
-        Ok(panel_config::current(self.inventory.pool()).await?)
+        Ok(panel_config::current(self.context.pool()).await?)
     }
 
     pub async fn list(&self) -> Result<Vec<Preset>, Error> {
-        Ok(panel_config::list(self.inventory.pool()).await?)
+        Ok(panel_config::list(self.context.pool()).await?)
     }
 
     pub async fn create(&self, user: &Principal, input: Input) -> Result<String, Error> {
         input.validate()?;
         let (mut tx, actor) = self
-            .inventory
+            .context
             .begin(user, Permission::PanelConfigCreate)
             .await?;
         actor.require(Permission::PanelConfigView)?;
         let (appearance, theme_id) = input.selection(&mut tx, &actor, None).await?;
-        let id = self.inventory.next_id()?;
+        let id = self.context.next_id()?;
         panel_config::create(
             &mut tx,
             id,
@@ -145,7 +145,7 @@ impl PanelConfigService {
             theme_id,
         )
         .await?;
-        self.inventory
+        self.context
             .record(
                 &mut tx,
                 Change {
@@ -167,7 +167,7 @@ impl PanelConfigService {
             Action::Activate => Permission::PanelConfigActivate,
             Action::Delete => Permission::PanelConfigDelete,
         };
-        let (mut tx, actor) = self.inventory.begin(user, permission).await?;
+        let (mut tx, actor) = self.context.begin(user, permission).await?;
         actor.require(Permission::PanelConfigView)?;
         let preset = panel_config::lock(&mut tx, id)
             .await?
@@ -215,7 +215,7 @@ impl PanelConfigService {
             }
         };
         let after = panel_config::lock(&mut tx, id).await?;
-        self.inventory
+        self.context
             .record(
                 &mut tx,
                 Change {

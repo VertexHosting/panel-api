@@ -4,7 +4,7 @@ use crate::{
     permissions::Permission,
     security::secret::SecretString,
     services::{
-        inventory::{Change, Error, validation},
+        context::{Change, Error, validation},
         sessions::Principal,
     },
     types::patch::Patch,
@@ -31,7 +31,7 @@ impl VNodeService {
         }
 
         let (mut transaction, _) = self
-            .inventory
+            .context
             .begin(principal, Permission::VNodesUpdate)
             .await?;
         let current = self.node_in(&mut transaction, id).await?;
@@ -58,7 +58,7 @@ impl VNodeService {
         )
         .await?;
 
-        self.inventory
+        self.context
             .record(
                 &mut transaction,
                 Change {
@@ -87,7 +87,7 @@ impl VNodeService {
         validation::token(&api_token)?;
 
         let (mut transaction, actor) = self
-            .inventory
+            .context
             .begin(principal, Permission::VNodesUpdateEndpoint)
             .await?;
         // Endpoint permission alone must not redirect an existing secret to a new host.
@@ -99,7 +99,7 @@ impl VNodeService {
             .encrypt(&token_context(id, &endpoint), api_token.expose().as_bytes())?;
         let node = mutations::endpoint(&mut transaction, id, &endpoint, &encrypted).await?;
 
-        self.inventory
+        self.context
             .record(
                 &mut transaction,
                 Change {
@@ -124,13 +124,13 @@ impl VNodeService {
         enabled: bool,
     ) -> Result<VNode, Error> {
         let (mut transaction, _) = self
-            .inventory
+            .context
             .begin(principal, Permission::VNodesSetMaintenance)
             .await?;
         let current = self.node_in(&mut transaction, id).await?;
         let node = mutations::maintenance(&mut transaction, id, enabled).await?;
 
-        self.inventory
+        self.context
             .record(
                 &mut transaction,
                 Change {
@@ -150,7 +150,7 @@ impl VNodeService {
 
     pub async fn delete(&self, principal: &Principal, id: i64) -> Result<(), Error> {
         let (mut transaction, _) = self
-            .inventory
+            .context
             .begin(principal, Permission::VNodesDelete)
             .await?;
         let current = self.node_in(&mut transaction, id).await?;
@@ -162,7 +162,7 @@ impl VNodeService {
         }
         mutations::delete(&mut transaction, id).await?;
 
-        self.inventory
+        self.context
             .record(
                 &mut transaction,
                 Change {

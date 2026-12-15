@@ -15,7 +15,7 @@ use crate::{
     db::vnodes::credentials,
     permissions::Permission,
     services::{
-        inventory::{Change, Error},
+        context::{Change, Error},
         sessions::Principal,
     },
 };
@@ -240,7 +240,7 @@ impl VNodeService {
         mut operation: Operation,
     ) -> Result<Outcome, Error> {
         let (permission, name) = operation.validate()?;
-        let (mut transaction, actor) = self.inventory.begin(principal, permission).await?;
+        let (mut transaction, actor) = self.context.begin(principal, permission).await?;
         actor.require(Permission::VNodesView)?;
         actor.require(Permission::VNodesNetworking)?;
         let credentials = credentials::lock(&mut transaction, id)
@@ -249,7 +249,7 @@ impl VNodeService {
 
         // Commit the authorized intent before dispatch. Keep database and role locks
         // out of the round trip, and never store a request body or API key.
-        let operation_id = self.inventory.next_id()?.to_string();
+        let operation_id = self.context.next_id()?.to_string();
         let details = json!({
             "operation_id": operation_id,
             "permission": permission as u16,
@@ -263,7 +263,7 @@ impl VNodeService {
             action,
             details: details.clone(),
         };
-        self.inventory
+        self.context
             .record(&mut transaction, event("vnode.networking_requested"))
             .await?;
         transaction.commit().await?;
@@ -280,8 +280,8 @@ impl VNodeService {
             Err(_) => "vnode.networking_rejected",
         };
         let audit = async {
-            let mut transaction = self.inventory.pool().begin().await?;
-            self.inventory
+            let mut transaction = self.context.pool().begin().await?;
+            self.context
                 .record(&mut transaction, event(action))
                 .await?;
             transaction.commit().await?;

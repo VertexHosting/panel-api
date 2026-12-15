@@ -4,7 +4,7 @@ use crate::{
     permissions::Permission,
     services::{
         access::{self, Actor},
-        inventory::{Change, Error},
+        context::{Change, Error},
     },
 };
 use serde_json::json;
@@ -23,7 +23,7 @@ impl VNodeService {
         id: i64,
         target: Assignment,
     ) -> Result<(), Error> {
-        let (mut tx, actor) = self.inventory.authorized(&actor.principal).await?;
+        let (mut tx, actor) = self.context.authorized(&actor.principal).await?;
         let viewer = scope.viewer(&actor)?;
         let user = actor.principal.user_id;
         let row = instances::get(&mut *tx, id, viewer)
@@ -81,7 +81,7 @@ impl VNodeService {
                 "workspace":workspace.map(|x|x.to_string()),
             }),
         };
-        self.inventory.record(&mut tx, event).await?;
+        self.context.record(&mut tx, event).await?;
         tx.commit().await?;
         Ok(())
     }

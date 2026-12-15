@@ -31,7 +31,7 @@ pub enum Error {
     #[error(transparent)]
     Remote(#[from] crate::services::vnodes::transport::Failure),
 
-    #[error("Inventory database operation failed")]
+    #[error("Service database operation failed")]
     Database(#[source] sqlx::Error),
 
     #[error(transparent)]

@@ -161,6 +161,8 @@ pub struct DirectoryUser {
     pub name: String,
     pub email: String,
     pub acc_disabled_at: Option<DateTime<Utc>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assigned: Option<bool>,
 }
 
 fn serialize_id<S: serde::Serializer>(id: &i64, serializer: S) -> Result<S::Ok, S::Error> {
@@ -169,20 +171,35 @@ fn serialize_id<S: serde::Serializer>(id: &i64, serializer: S) -> Result<S::Ok, 
 
 pub async fn directory(
     pool: &PgPool,
-    before: Option<i64>,
+    query: &str,
     limit: i64,
-    query: Option<&str>,
+    role_id: Option<i64>,
 ) -> Result<Vec<DirectoryUser>, sqlx::Error> {
     sqlx::query_as(
-        r#"SELECT id, username, name, email, acc_disabled_at FROM users
-        WHERE deleted_at IS NULL AND ($1::bigint IS NULL OR id < $1)
-        AND ($3::text IS NULL OR (acc_disabled_at IS NULL AND
-            (strpos(lower(username), lower($3)) > 0 OR strpos(lower(email), lower($3)) > 0)))
-        ORDER BY id DESC LIMIT $2"#,
+        r#"
+        SELECT id, username, name, email, acc_disabled_at,
+            CASE WHEN $3::bigint IS NOT NULL THEN EXISTS (
+                SELECT 1 FROM user_roles WHERE user_id = users.id AND role_id = $3
+            ) END AS assigned
+        FROM users
+        WHERE deleted_at IS NULL AND acc_disabled_at IS NULL
+            AND ($1 = '' OR strpos(lower(username), lower($1)) > 0
+                OR strpos(lower(name), lower($1)) > 0
+                OR strpos(lower(email), lower($1)) > 0)
+        ORDER BY CASE WHEN $1 = '' THEN id END DESC, CASE
+            WHEN lower($1) IN (lower(username), lower(email)) THEN 0
+            WHEN lower(name) = lower($1) THEN 1
+            WHEN starts_with(lower(username), lower($1))
+                OR starts_with(lower(name), lower($1))
+                OR starts_with(lower(email), lower($1)) THEN 2
+            ELSE 3
+        END, lower(name), username, id
+        LIMIT $2
+        "#,
     )
-    .bind(before)
-    .bind(limit)
     .bind(query)
+    .bind(limit)
+    .bind(role_id)
     .fetch_all(pool)
     .await
 }

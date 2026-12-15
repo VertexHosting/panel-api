@@ -4,7 +4,7 @@ use crate::{
     permissions::Permission,
     security::secret::SecretString,
     services::{
-        inventory::{Change, Error, validation},
+        context::{Change, Error, validation},
         sessions::Principal,
     },
 };
@@ -19,7 +19,7 @@ impl VNodeService {
     ) -> Result<VNode, Error> {
         validation::token(&token)?;
         let (mut transaction, _) = self
-            .inventory
+            .context
             .begin(principal, Permission::VNodesRotateCredentials)
             .await?;
         let current = self.node_in(&mut transaction, id).await?;
@@ -30,7 +30,7 @@ impl VNodeService {
         )?;
         let node = mutations::credentials(&mut transaction, id, &encrypted).await?;
 
-        self.inventory
+        self.context
             .record(
                 &mut transaction,
                 Change {
@@ -50,7 +50,7 @@ impl VNodeService {
 
     pub async fn rewrap_credentials(&self, principal: &Principal, id: i64) -> Result<VNode, Error> {
         let (mut transaction, _) = self
-            .inventory
+            .context
             .begin(principal, Permission::VNodesRotateCredentials)
             .await?;
         let current = credentials::lock(&mut transaction, id)
@@ -64,7 +64,7 @@ impl VNodeService {
         let encrypted = self.encryption.encrypt(&context, &plaintext)?;
         let node = mutations::credentials(&mut transaction, id, &encrypted).await?;
 
-        self.inventory
+        self.context
             .record(
                 &mut transaction,
                 Change {
@@ -88,7 +88,7 @@ impl VNodeService {
         let mut count = 0;
 
         loop {
-            let records = credentials::batch(self.inventory.pool(), after).await?;
+            let records = credentials::batch(self.context.pool(), after).await?;
 
             if records.is_empty() {
                 return Ok(count);

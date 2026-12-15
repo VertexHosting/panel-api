@@ -1,6 +1,6 @@
-use super::{Email, Error};
+use super::{Email, Error, smtp};
 use crate::{
-    config::mail::{MailConfig, RESEND_ENDPOINT},
+    config::mail::{Delivery, MailConfig, RESEND_ENDPOINT},
     services::{encryption::EncryptionService, panel_settings},
 };
 use reqwest::{Client, StatusCode};
@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use std::time::Duration;
 
-const MAX_ATTEMPTS: u32 = 3;
+pub(super) const MAX_ATTEMPTS: u32 = 3;
 
 #[derive(Serialize)]
 struct Request<'a> {
@@ -61,11 +61,6 @@ impl Transport {
             tracing::error!("Could not load encrypted mail settings");
             return;
         };
-        let sender = if config.sender_name.is_empty() {
-            config.sender_address
-        } else {
-            format!("{} <{}>", config.sender_name, config.sender_address)
-        };
         let Ok(mut link) = config.frontend_url.join(email.path) else {
             tracing::error!("Could not build frontend link");
             return;
@@ -75,6 +70,33 @@ impl Transport {
             "{}\n\n{link}\n\nIf you didn't request this, you can ignore this email.",
             email.description
         );
+        let api_key = match config.delivery {
+            Delivery::Disabled => return,
+            Delivery::Resend(key) => key,
+            Delivery::Smtp(server, password) => {
+                match smtp::send(
+                    &server,
+                    password.as_ref().map(|p| p.as_str()),
+                    &email,
+                    config.sender_name,
+                    &config.sender_address,
+                    body,
+                )
+                .await
+                {
+                    Ok(()) => tracing::info!("Verification email accepted by SMTP"),
+                    Err(reason) => {
+                        tracing::error!(reason, "Could not deliver verification email over SMTP")
+                    }
+                }
+                return;
+            }
+        };
+        let sender = if config.sender_name.is_empty() {
+            config.sender_address
+        } else {
+            format!("{} <{}>", config.sender_name, config.sender_address)
+        };
         let request = Request {
             from: &sender,
             to: [&email.recipient],
@@ -83,10 +105,7 @@ impl Transport {
         };
 
         for attempt in 1..=MAX_ATTEMPTS {
-            match self
-                .send(&request, &config.api_key, email.verification_id)
-                .await
-            {
+            match self.send(&request, &api_key, email.verification_id).await {
                 Ok(id) => {
                     tracing::info!(email_id = id, "Verification email accepted by Resend");
                     return;

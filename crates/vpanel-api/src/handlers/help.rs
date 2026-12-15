@@ -125,7 +125,7 @@ pub async fn guides(Member(actor): Member) -> ApiResponse<Vec<Guide>> {
             guide!(
                 "Administration",
                 "panel-config",
-                "registration panel name presets appearance layout themes vpt css assets import preview editor create build colors recovery desktop cloud studio audit logs resend api key sender email frontend url origin"
+                "registration panel name presets appearance layout themes vpt css assets import preview editor create build colors recovery desktop cloud studio audit logs resend api key sender email frontend url origin smtp tls starttls relay authentication provider"
             ),
         ]);
     }

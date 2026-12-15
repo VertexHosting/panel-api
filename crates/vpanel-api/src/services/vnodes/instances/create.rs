@@ -1,10 +1,10 @@
-use super::{Scope, Summary, valid_id};
+use super::{Scope, Summary, name, valid_id};
 use crate::{
     db::{instances, vnodes::credentials},
     permissions::Permission,
     services::{
         access::Actor,
-        inventory::{Change, Error},
+        context::{Change, Error},
         vnodes::{
             VNodeService,
             metrics::Bridge,
@@ -36,6 +36,7 @@ pub struct Create {
 #[serde(deny_unknown_fields)]
 pub struct Import {
     remote_id: String,
+    name: String,
 }
 
 pub enum Registration {
@@ -74,9 +75,7 @@ impl Create {
     // Construct the Incus input here. Never forward arbitrary profiles, raw
     // configuration, image servers or host device paths from the browser.
     fn payload(&self) -> Result<Value, Error> {
-        if !(1..=100).contains(&self.name.trim().chars().count())
-            || self.name.chars().any(char::is_control)
-            || !matches!(self.kind.as_str(), "container" | "virtual-machine")
+        if !matches!(self.kind.as_str(), "container" | "virtual-machine")
             || self.image.is_empty()
             || self.image.len() > 128
             || !self
@@ -86,11 +85,10 @@ impl Create {
             || !self.networking.is_object()
         {
             return Err(Error::Validation(
-                "Check the instance name, image, type and networking",
+                "Check the instance image, type and networking",
             ));
         }
         Ok(json!({
-            "name": self.name.trim(),
             "type": self.kind,
             "start": self.start,
             "description": self.description,
@@ -124,12 +122,13 @@ impl VNodeService {
         node: i64,
         input: Registration,
     ) -> Result<Summary, Error> {
-        let permission = if matches!(input, Registration::New(_)) {
-            Permission::InstancesCreate
-        } else {
-            Permission::InstancesImport
+        let (permission, requested_name) = match &input {
+            Registration::New(request) => (Permission::InstancesCreate, &request.name),
+            Registration::Existing(import) => (Permission::InstancesImport, &import.name),
         };
-        let (mut tx, actor) = self.inventory.begin(&actor.principal, permission).await?;
+        let name = name::validate(requested_name)?.to_owned();
+
+        let (mut tx, actor) = self.context.begin(&actor.principal, permission).await?;
         actor.require(Permission::InstancesView)?;
         actor.require(Permission::VNodesView)?;
         let vnode = self.node_in(&mut tx, node).await?;
@@ -150,7 +149,7 @@ impl VNodeService {
         let credentials = credentials::lock(&mut tx, node)
             .await?
             .ok_or(Error::NotFound("vNode not found"))?;
-        let id = self.inventory.next_id()?;
+        let id = self.context.next_id()?;
         let event = |action| Change {
             actor_id: actor.principal.user_id,
             resource: "instance",
@@ -158,13 +157,13 @@ impl VNodeService {
             action,
             details: json!({"vnode_id":node.to_string(),"permission":permission as u16}),
         };
-        self.inventory
+        self.context
             .record(&mut tx, event("instance.registration_requested"))
             .await?;
         tx.commit().await?;
 
         let connection = self.connect(&credentials).await?;
-        let (remote, name, kind) = match input {
+        let (remote, kind) = match input {
             Registration::New(request) => {
                 let payload = request.payload()?;
                 request.validate_bridges(&connection).await?;
@@ -181,11 +180,7 @@ impl VNodeService {
                     .as_str()
                     .filter(|s| valid_id(s))
                     .ok_or(Failure::Unconfirmed)?;
-                (
-                    remote.to_owned(),
-                    request.name.trim().to_owned(),
-                    Some(request.kind),
-                )
+                (remote.to_owned(), Some(request.kind))
             }
             Registration::Existing(import) => {
                 if !valid_id(&import.remote_id) {
@@ -203,23 +198,14 @@ impl VNodeService {
                 if result["id"] != import.remote_id {
                     return Err(Failure::InvalidResponse.into());
                 }
-                let name = result["name"]
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or(&import.remote_id)
-                    .chars()
-                    .take(100)
-                    .collect();
                 (
                     import.remote_id,
-                    name,
                     result["instance"]["type"].as_str().map(str::to_owned),
                 )
             }
         };
         let saved = async {
-            let mut tx = self.inventory.pool().begin().await?;
+            let mut tx = self.context.pool().begin().await?;
             let current = self.node_in(&mut tx, node).await?;
             if current.endpoint != credentials.endpoint {
                 return Err(Error::Conflict(
@@ -229,7 +215,7 @@ impl VNodeService {
             if !instances::insert(&mut tx, id, node, &remote, &name, kind.as_deref()).await? {
                 return Err(Error::Conflict("Instance is already registered"));
             }
-            self.inventory
+            self.context
                 .record(&mut tx, event("instance.registered"))
                 .await?;
             tx.commit().await?;

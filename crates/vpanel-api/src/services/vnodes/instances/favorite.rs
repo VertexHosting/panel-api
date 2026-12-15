@@ -1,6 +1,6 @@
 use crate::services::access::Actor;
 use crate::services::vnodes::VNodeService;
-use crate::services::inventory::Error;
+use crate::services::context::Error;
 use crate::db::instances;
 use crate::services::vnodes::instances::Scope;
 
@@ -19,7 +19,7 @@ impl VNodeService {
             .await?;
 
         instances::favorite(
-            self.inventory.pool(),
+            self.context.pool(),
             input.fav,
             actor.principal.user_id,
             input.instance_id,

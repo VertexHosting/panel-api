@@ -5,7 +5,7 @@ use crate::{
     },
     permissions::Permission,
     services::{
-        inventory::{Change, Error},
+        context::{Change, Error},
         sessions::Principal,
         vnodes::{VNodeService, metrics::PortPool},
     },
@@ -74,7 +74,7 @@ fn public_address(input: &AliasInput) -> Result<Option<String>, Error> {
 
 impl VNodeService {
     pub async fn allocation_aliases(&self, id: i64) -> Result<Aliases, Error> {
-        Ok(aliases::list(self.inventory.pool(), id).await?)
+        Ok(aliases::list(self.context.pool(), id).await?)
     }
 
     pub async fn apply_pool_aliases(&self, id: i64, pools: &mut [PortPool]) -> Result<(), Error> {
@@ -96,7 +96,7 @@ impl VNodeService {
         let listen = input.listen_address.to_string();
         let public = public_address(&input)?;
         let (mut tx, actor) = self
-            .inventory
+            .context
             .begin(principal, Permission::VNodesManageAllocationAliases)
             .await?;
         actor.require(Permission::VNodesView)?;
@@ -106,7 +106,7 @@ impl VNodeService {
             .ok_or(Error::NotFound("vNode not found"))?;
 
         aliases::set(&mut tx, id, &listen, public.as_deref()).await?;
-        self.inventory
+        self.context
             .record(
                 &mut tx,
                 Change {

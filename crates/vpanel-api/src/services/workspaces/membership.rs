@@ -2,7 +2,7 @@ use super::{Workspace, WorkspaceService, grants, members, parse};
 use crate::{
     db::{Transaction, instances},
     permissions::{Bitfield, Permission},
-    services::{access, inventory::Error, sessions::Principal},
+    services::{access, context::Error, sessions::Principal},
 };
 use serde_json::json;
 
@@ -66,7 +66,7 @@ fn ensure_subset(limit: &Bitfield, requested: &Bitfield) -> Result<(), Error> {
 
 impl WorkspaceService {
     pub async fn invitations(&self, user: i64) -> Result<Vec<members::Invitation>, Error> {
-        Ok(members::invitations(self.inventory.pool(), user).await?)
+        Ok(members::invitations(self.context.pool(), user).await?)
     }
 
     pub async fn invite(
@@ -84,7 +84,7 @@ impl WorkspaceService {
             return Err(Error::Validation("Enter a username or email address"));
         }
         grants::validate(&permissions)?;
-        let (mut tx, _) = self.inventory.authorized(p).await?;
+        let (mut tx, _) = self.context.authorized(p).await?;
         let workspace = Self::workspace(&mut tx, p.user_id, id).await?;
         workspace.require(grants::INVITE)?;
         ensure_subset(
@@ -100,7 +100,7 @@ impl WorkspaceService {
             || !members::invite(
                 &mut tx,
                 id,
-                self.inventory.next_id()?,
+                self.context.next_id()?,
                 user,
                 p.user_id,
                 &permissions.to_string(),
@@ -127,7 +127,7 @@ impl WorkspaceService {
         invitation: i64,
         accept: bool,
     ) -> Result<i64, Error> {
-        let (mut tx, actor) = self.inventory.authorized(p).await?;
+        let (mut tx, actor) = self.context.authorized(p).await?;
         if accept {
             actor.require(Permission::WorkspacesJoin)?;
         }
@@ -158,7 +158,7 @@ impl WorkspaceService {
         permissions: Bitfield,
     ) -> Result<(), Error> {
         grants::validate(&permissions)?;
-        let (mut tx, _) = self.inventory.authorized(p).await?;
+        let (mut tx, _) = self.context.authorized(p).await?;
         let workspace = Self::workspace(&mut tx, p.user_id, id).await?;
         workspace.require(grants::EDIT_GRANTS)?;
         let limit = workspace
@@ -184,7 +184,7 @@ impl WorkspaceService {
         user: i64,
         pending: bool,
     ) -> Result<(), Error> {
-        let (mut tx, _) = self.inventory.authorized(p).await?;
+        let (mut tx, _) = self.context.authorized(p).await?;
         let workspace = Self::workspace(&mut tx, p.user_id, id).await?;
         let action = if user == p.user_id && !pending {
             if workspace.is_owner {
@@ -227,7 +227,7 @@ impl WorkspaceService {
         {
             return Err(Error::Validation("Choose one state per guest permission"));
         }
-        let (mut tx, _) = self.inventory.authorized(p).await?;
+        let (mut tx, _) = self.context.authorized(p).await?;
         let workspace = Self::workspace(&mut tx, p.user_id, id).await?;
         workspace.require(grants::OVERRIDES)?;
         let limit = workspace

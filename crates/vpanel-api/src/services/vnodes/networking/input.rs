@@ -1,4 +1,4 @@
-use crate::services::inventory::Error;
+use crate::services::context::Error;
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
 

@@ -24,10 +24,38 @@ confirm() {
 
 secret() {
     local value
-    read -rs -p "$1: " value || fail 'No terminal input.'
+    IFS= read -rs -p "$1: " value || fail 'No terminal input.'
     printf '\n' >&2
     [[ -n $value ]] || fail "$1 is required."
     printf '%s' "$value"
+}
+
+configure_mail() {
+    local default_port
+    resend='' smtp_host='' smtp_username='' smtp_password='' smtp_port='' smtp_security=''
+    read -r -p 'Email provider (resend/smtp) [resend]: ' provider
+    provider=${provider:-resend}
+    case "$provider" in
+        resend) resend=$(secret 'Resend API key') ;;
+        smtp)
+            read -r -p 'SMTP hostname: ' smtp_host
+            [[ -n $smtp_host ]] || fail 'Enter the SMTP server hostname.'
+            read -r -p 'SMTP encryption (starttls/tls) [starttls]: ' smtp_security
+            smtp_security=${smtp_security:-starttls}
+            case "$smtp_security" in
+                tls) default_port=465 ;;
+                starttls) default_port=587 ;;
+                *) fail 'Choose starttls or tls.' ;;
+            esac
+            read -r -p "SMTP port [$default_port]: " smtp_port
+            smtp_port=${smtp_port:-$default_port}
+            [[ $smtp_port =~ ^[0-9]{1,5}$ ]] || fail 'Invalid SMTP port.'
+            (( 10#$smtp_port >= 1 && 10#$smtp_port <= 65535 )) || fail 'Invalid SMTP port.'
+            read -r -p 'SMTP username (empty for trusted relay): ' smtp_username
+            if [[ -n $smtp_username ]]; then smtp_password=$(secret 'SMTP password'); fi
+            ;;
+        *) fail 'Choose resend or smtp.' ;;
+    esac
 }
 
 configure() {
@@ -44,14 +72,14 @@ configure() {
         [[ $dsn == postgres://* || $dsn == postgresql://* ]] || fail 'Expected a PostgreSQL URL.'
     fi
 
-    resend=$(secret 'Resend API key')
+    configure_mail
     read -r -p 'Verified sender email: ' address
     [[ $address == ?*@?* ]] || fail 'Enter a sender address.'
     read -r -p 'Sender name [Vertex]: ' sender
     sender=${sender:-Vertex}
 
     local value
-    for value in "$dsn" "$resend" "$address" "$sender"; do
+    for value in "$dsn" "$resend" "$address" "$sender" "$smtp_host" "$smtp_username" "$smtp_password"; do
         [[ $value != *"'"* && ! $value =~ [[:cntrl:]] ]] ||
             fail 'Use --config for values containing quotes or control characters.'
     done
@@ -99,7 +127,13 @@ API_HOST=127.0.0.1:22016
 DB_MAX_CONNECTIONS=10
 RUST_LOG=vpanel_api=info,tower_http=info
 FRONTEND_URL='$origin'
+MAIL_PROVIDER='$provider'
 RESEND_API_KEY='$resend'
+SMTP_HOST='$smtp_host'
+SMTP_PORT='$smtp_port'
+SMTP_SECURITY='$smtp_security'
+SMTP_USERNAME='$smtp_username'
+SMTP_PASSWORD='$smtp_password'
 EMAIL_FROM_ADDRESS='$address'
 EMAIL_FROM_NAME='$sender'
 ENCRYPTION_KEYS='1:$key'

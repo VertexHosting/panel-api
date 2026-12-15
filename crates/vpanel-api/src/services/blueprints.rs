@@ -1,5 +1,5 @@
 use super::{
-    inventory::{Change, Error, InventoryService},
+    context::{Change, Error, ServiceContext},
     sessions::Principal,
 };
 use crate::{
@@ -13,12 +13,12 @@ pub const MAX_PACKAGE_BYTES: u64 = 10_000_000;
 
 #[derive(Clone)]
 pub struct BlueprintService {
-    inventory: InventoryService,
+    context: ServiceContext,
 }
 
 impl BlueprintService {
-    pub fn new(inventory: InventoryService) -> Self {
-        Self { inventory }
+    pub fn new(context: ServiceContext) -> Self {
+        Self { context }
     }
 
     pub async fn list(
@@ -27,11 +27,11 @@ impl BlueprintService {
         limit: i64,
         search: &str,
     ) -> Result<Vec<Summary>, Error> {
-        Ok(blueprints::list(self.inventory.pool(), before, limit, search).await?)
+        Ok(blueprints::list(self.context.pool(), before, limit, search).await?)
     }
 
     pub async fn file(&self, id: i64) -> Result<File, Error> {
-        blueprints::file(self.inventory.pool(), id)
+        blueprints::file(self.context.pool(), id)
             .await?
             .ok_or(Error::NotFound("Blueprint not found"))
     }
@@ -43,16 +43,16 @@ impl BlueprintService {
         filename: &str,
         package: &[u8],
     ) -> Result<Summary, Error> {
-        let id = self.inventory.next_id()?;
+        let id = self.context.next_id()?;
         let (mut tx, actor) = self
-            .inventory
+            .context
             .begin(principal, Permission::BlueprintsUpload)
             .await?;
         actor.require(Permission::BlueprintsView)?;
 
         let item =
             blueprints::insert(&mut tx, id, principal.user_id, info, filename, package).await?;
-        self.inventory
+        self.context
             .record(
                 &mut tx,
                 Change {
@@ -78,7 +78,7 @@ impl BlueprintService {
         package: &[u8],
     ) -> Result<Summary, Error> {
         let (mut tx, actor) = self
-            .inventory
+            .context
             .begin(principal, Permission::BlueprintsUpdate)
             .await?;
         actor.require(Permission::BlueprintsView)?;
@@ -90,7 +90,7 @@ impl BlueprintService {
             .ok_or(Error::Conflict(
                 "This package changed or was deleted. Reopen it or save a new copy.",
             ))?;
-        self.inventory
+        self.context
             .record(
                 &mut tx,
                 Change {
@@ -108,7 +108,7 @@ impl BlueprintService {
 
     pub async fn delete(&self, principal: &Principal, id: i64) -> Result<(), Error> {
         let (mut tx, actor) = self
-            .inventory
+            .context
             .begin(principal, Permission::BlueprintsDelete)
             .await?;
         actor.require(Permission::BlueprintsView)?;
@@ -116,7 +116,7 @@ impl BlueprintService {
             .await?
             .ok_or(Error::NotFound("Blueprint not found"))?;
 
-        self.inventory
+        self.context
             .record(
                 &mut tx,
                 Change {

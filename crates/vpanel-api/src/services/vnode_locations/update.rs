@@ -3,7 +3,7 @@ use crate::{
     db::vnode_locations::{self, mutations},
     permissions::Permission,
     services::{
-        inventory::{Change, Error, validation},
+        context::{Change, Error, validation},
         sessions::Principal,
     },
     types::patch::Patch,
@@ -35,7 +35,7 @@ impl LocationService {
         }
 
         let (mut transaction, _) = self
-            .inventory
+            .context
             .begin(principal, Permission::LocationsUpdate)
             .await?;
         let current = vnode_locations::lock(&mut transaction, id)
@@ -69,7 +69,7 @@ impl LocationService {
         )
         .await?;
 
-        self.inventory
+        self.context
             .record(
                 &mut transaction,
                 Change {
@@ -89,7 +89,7 @@ impl LocationService {
 
     pub async fn delete(&self, principal: &Principal, id: i64) -> Result<(), Error> {
         let (mut transaction, _) = self
-            .inventory
+            .context
             .begin(principal, Permission::LocationsDelete)
             .await?;
         let current = vnode_locations::lock(&mut transaction, id)
@@ -98,7 +98,7 @@ impl LocationService {
 
         mutations::delete(&mut transaction, id).await?;
 
-        self.inventory
+        self.context
             .record(
                 &mut transaction,
                 Change {

@@ -5,7 +5,7 @@ use crate::{
     permissions::Permission,
     response::{ApiError, ApiResponse},
     services::vnodes::instances::{
-        Assignment, Create, Import, Page, Registration, Scope, Summary,
+        Assignment, Create, Filter, Import, Page, Registration, Scope, Summary, favorite,
         preferences::{Preference, Primary, Rename},
         sockets,
     },
@@ -18,7 +18,28 @@ use axum::{
     response::Response,
 };
 use serde::Deserialize;
-use crate::services::vnodes::instances::favorite;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenameInstance {
+    name: String,
+}
+
+pub async fn rename(
+    State(state): State<AppState>,
+    Member(actor): Member,
+    Extension(scope): Extension<Scope>,
+    SnowflakePath(id): SnowflakePath,
+    Json(input): Json<RenameInstance>,
+) -> Result<ApiResponse<()>, ApiError> {
+    state
+        .services
+        .vnodes
+        .rename_instance(&actor, scope, id, &input.name)
+        .await?;
+
+    Ok(ApiResponse::ok(()))
+}
 
 pub async fn primary_application(
     State(state): State<AppState>,
@@ -49,15 +70,6 @@ pub async fn rename_allocation(
     Ok(ApiResponse::ok(()))
 }
 
-#[derive(Deserialize)]
-pub struct Filter {
-    vnode_id: Option<i64>,
-    before: Option<i64>,
-    workspace_id: Option<i64>,
-    #[serde(default)]
-    personal: bool,
-}
-
 pub async fn list(
     State(state): State<AppState>,
     Member(actor): Member,
@@ -69,14 +81,7 @@ pub async fn list(
         state
             .services
             .vnodes
-            .list_instances(
-                &actor,
-                scope,
-                filter.vnode_id,
-                filter.before,
-                filter.workspace_id,
-                filter.personal,
-            )
+            .list_instances(&actor, scope, filter)
             .await?,
     ))
 }

@@ -18,6 +18,8 @@ impl AuthService {
             return Err(Error::Forbidden("Registration is closed"));
         }
 
+        Self::require_mail(&self.pool).await?;
+
         // 1. Normalize and validate before doing expensive password work.
         let username = validation::username(&input.username)?;
         let name = validation::name(&input.name)?;

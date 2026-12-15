@@ -1,7 +1,7 @@
 use super::ApiResponse;
 use crate::{
     security,
-    services::{access, auth, inventory},
+    services::{access, auth, context},
 };
 use axum::{
     http::{StatusCode, header},
@@ -132,18 +132,18 @@ impl From<access::Error> for ApiError {
     }
 }
 
-impl From<inventory::Error> for ApiError {
-    fn from(error: inventory::Error) -> Self {
+impl From<context::Error> for ApiError {
+    fn from(error: context::Error) -> Self {
         match error {
-            inventory::Error::Validation(message) => Self::BadRequest(message),
-            inventory::Error::NotFound(message) => Self::ResourceNotFound(message),
-            inventory::Error::Conflict(message) => Self::Conflict(message),
-            inventory::Error::Busy => Self::Unavailable,
-            inventory::Error::Remote(error) => Self::Node(error),
-            inventory::Error::Access(error) => Self::from(error),
-            inventory::Error::Dns(_) | inventory::Error::DnsTimeout(_) => Self::Unavailable,
+            context::Error::Validation(message) => Self::BadRequest(message),
+            context::Error::NotFound(message) => Self::ResourceNotFound(message),
+            context::Error::Conflict(message) => Self::Conflict(message),
+            context::Error::Busy => Self::Unavailable,
+            context::Error::Remote(error) => Self::Node(error),
+            context::Error::Access(error) => Self::from(error),
+            context::Error::Dns(_) | context::Error::DnsTimeout(_) => Self::Unavailable,
             error => {
-                tracing::error!(%error, "Inventory operation failed");
+                tracing::error!(%error, "Service operation failed");
                 Self::Internal
             }
         }

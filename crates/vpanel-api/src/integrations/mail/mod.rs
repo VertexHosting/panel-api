@@ -1,4 +1,5 @@
 mod error;
+pub(crate) mod smtp;
 mod transport;
 mod worker;
 

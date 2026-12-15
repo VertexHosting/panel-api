@@ -7,7 +7,7 @@ use crate::{
         vnodes::aliases::Aliases,
     },
     services::{
-        inventory::Error,
+        context::Error,
         vnodes::{VNodeService, instances::valid_id, transport::Connection},
     },
 };
@@ -139,7 +139,7 @@ impl VNodeService {
                 serde_json::from_value(data).map_err(|_| Failure::InvalidResponse)?;
             if !network.ports.is_empty() {
                 let aliases = self.allocation_aliases(node).await?;
-                let names = preferences::names(self.inventory.pool(), &[instance]).await?;
+                let names = preferences::names(self.context.pool(), &[instance]).await?;
                 network.apply_metadata(instance, &aliases, &names);
             }
             data = json!(network);
@@ -158,7 +158,7 @@ impl VNodeService {
             && !ports.is_empty()
         {
             let aliases = self.allocation_aliases(node).await?;
-            let names = preferences::names(self.inventory.pool(), &[instance]).await?;
+            let names = preferences::names(self.context.pool(), &[instance]).await?;
             for item in ports {
                 let name = item["device_key"]
                     .as_str()
@@ -185,7 +185,7 @@ impl VNodeService {
         let _permit = self.monitor.slots.try_acquire().map_err(|_| Error::Busy)?;
         let node = self.connect(&self.credentials(id).await?).await?;
         let mut rows =
-            instances::registration_page(self.inventory.pool(), id, before, limit + 1).await?;
+            instances::registration_page(self.context.pool(), id, before, limit + 1).await?;
         let more = rows.len() > limit as usize;
         rows.truncate(limit as usize);
         let next_cursor = rows.last().filter(|_| more).map(|row| row.id.to_string());
@@ -194,7 +194,7 @@ impl VNodeService {
         // preserving partial results when one guest cannot be inspected.
         let aliases = self.allocation_aliases(id).await?;
         let ids = rows.iter().map(|row| row.id).collect::<Vec<_>>();
-        let names = preferences::names(self.inventory.pool(), &ids).await?;
+        let names = preferences::names(self.context.pool(), &ids).await?;
         let deadline = Instant::now() + Duration::from_secs(12);
         let instances = stream::iter(rows)
             .map(|row| read_guest(&node, row, deadline, &aliases, &names))

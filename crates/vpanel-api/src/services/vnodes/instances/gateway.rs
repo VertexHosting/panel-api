@@ -5,7 +5,7 @@ use crate::{
     response::{ApiError, ApiResponse},
     services::{
         access::Actor,
-        inventory::Error,
+        context::Error,
         vnodes::{
             VNodeService,
             transport::{Connection, Failure},
@@ -253,7 +253,7 @@ impl VNodeService {
     }
 
     async fn finish_delete(&self, id: i64) -> Result<Response, ApiError> {
-        let mut tx = self.inventory.pool().begin().await.map_err(Error::from)?;
+        let mut tx = self.context.pool().begin().await.map_err(Error::from)?;
         instances::remove(&mut tx, id).await.map_err(Error::from)?;
         tx.commit().await.map_err(Error::from)?;
         Ok(ApiResponse::ok(json!({"deleted":true})).into_response())

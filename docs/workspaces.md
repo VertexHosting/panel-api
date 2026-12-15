@@ -48,7 +48,8 @@ string for visibility and metrics with `((1n << 112n) | (1n << 137n)).toString()
 | 128–131 | View apps and environment, manage apps, control processes, access app consoles |
 | 132–134 | Read files, write files, view networking |
 | 137 | Read metrics |
-| 160–165 | Rename, view members, invite or revoke invitations, edit permissions, remove members, edit instance overrides |
+| 139 | Rename instances |
+| 160–165 | Rename the workspace, view members, invite or revoke invitations, edit permissions, remove members, edit instance overrides |
 
 Base permissions apply to all current and future instances. For each guest,
 apply explicit allows, then remove explicit denies. Omitted bits inherit.
@@ -69,13 +70,14 @@ Delete owned workspaces before deleting the owner account.
 ## Moving instances
 
 `GET /me/instances` lists all accessible instances. Filter with `?personal=true`
-or `?workspace_id=456`. Each customer entry includes its effective `permissions`
-and `can_move`.
+or `?workspace_id=456`. Use `?favorites=true` to list starred instances across
+personal and workspace assignments, or combine it with either filter. Each
+customer entry includes its effective `permissions` and `can_move`.
 
 Owners can use `PUT /me/instances/{id}` with `{"workspace_id":"456"}` to move
 an instance to a workspace they own, or `{"owner_id":"123"}` with their own ID
 to take it back. Administrators with `admin.access`, `instances.view` and `instances.assign`
-can search by name, ID or owner username at `GET /workspaces/lookup?q=studio`
+can search by workspace name, ID, owner name or username at `GET /workspaces/lookup?q=studio`
 and assign through `PUT /instances/{id}`.
 
 Moving an instance clears its previous overrides. Removing a member clears

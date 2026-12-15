@@ -3,7 +3,7 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum Error {
     #[error(transparent)]
-    Inventory(#[from] crate::services::inventory::Error),
+    ServiceContext(#[from] crate::services::context::Error),
 
     #[error(transparent)]
     Encryption(#[from] crate::services::encryption::Error),

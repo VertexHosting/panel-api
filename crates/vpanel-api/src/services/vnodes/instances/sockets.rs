@@ -46,14 +46,14 @@ impl Access {
     async fn active(&self) -> Result<bool, ApiError> {
         let mut tx = self
             .service
-            .inventory
+            .context
             .pool()
             .begin()
             .await
             .map_err(|_| ApiError::Unavailable)?;
         let actor = self
             .service
-            .inventory
+            .context
             .actor_in(&mut tx, &self.principal)
             .await?;
         let owner = self.scope.viewer(&actor)?;

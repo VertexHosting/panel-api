@@ -30,9 +30,10 @@ independently. Use a matching release pair for long-lived deployments.
    `vpanel-api` role. It offers to install PostgreSQL through APT if missing.
    It won't reuse an existing `vpanel` database or `vpanel-api` role. For an
    existing installation, use `--config` with its original encryption keys.
-3. Enter a Resend API key and verified sender address. The installer generates
+3. Choose Resend or SMTP, enter the [mail settings](auth.md#configuration)
+   and supply an authorized sender address. The installer generates
    a random encryption key for a new panel. Back up `/etc/vpanel/.env` securely
-   along with your database. Losing the keys prevents access to stored vNode and Resend credentials.
+   along with your database. Losing the keys prevents access to stored vNode and mail credentials.
 4. Confirm installation. The API applies migrations automatically. The installer
    checks API readiness and the frontend login page on loopback.
 
@@ -50,8 +51,9 @@ runuser -u vpanel-api -- /opt/vpanel/current/vpanel-api --bootstrap-owner you@ex
 ## Changing the frontend address or sender
 
 On the first start after installing or upgrading, the API copies the frontend URL,
-sender and Resend key into PostgreSQL once. After every replica has upgraded,
-you can remove these four seed variables from the environment. Keep the same
+sender and provider settings into PostgreSQL once. Existing Resend installations
+keep their active provider. After every replica has upgraded, you can remove
+the initial mail and frontend variables from the environment. Keep the same
 encryption keyring on every API host.
 
 Use **Administration → Panel config → Email and frontend** to make changes.

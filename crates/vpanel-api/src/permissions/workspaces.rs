@@ -15,6 +15,7 @@ pub const OVERRIDES: u16 = 165;
 
 const GUEST: &[Permission] = &[
     InstancesView,
+    InstancesRename,
     InstancesStart,
     InstancesStop,
     InstancesStats,

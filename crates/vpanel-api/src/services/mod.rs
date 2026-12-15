@@ -2,11 +2,11 @@ pub mod access;
 mod accounts;
 pub mod auth;
 pub mod blueprints;
+pub mod context;
 pub mod encryption;
 pub mod error;
 pub mod health;
 pub mod ids;
-pub mod inventory;
 pub mod panel_config;
 pub mod panel_settings;
 pub mod profile;
@@ -20,8 +20,8 @@ pub mod vnodes;
 pub mod workspaces;
 
 use self::{
-    access::AccessService, auth::AuthService, encryption::EncryptionService, health::HealthService,
-    ids::IdService, inventory::InventoryService, profile::ProfileService,
+    access::AccessService, auth::AuthService, context::ServiceContext,
+    encryption::EncryptionService, health::HealthService, ids::IdService, profile::ProfileService,
     rate_limits::RateLimitService, roles::RoleService, sessions::SessionService,
     vnode_locations::LocationService, vnodes::VNodeService,
 };
@@ -58,7 +58,7 @@ impl Services {
         encryption: EncryptionService,
     ) -> Self {
         let limits = RateLimitService::new(pool.clone());
-        let inventory = InventoryService::new(pool.clone(), ids.clone(), access.clone());
+        let context = ServiceContext::new(pool.clone(), ids.clone(), access.clone());
 
         let auth = AuthService::new(
             pool.clone(),
@@ -69,17 +69,17 @@ impl Services {
         );
 
         Self {
-            blueprints: blueprints::BlueprintService::new(inventory.clone()),
-            panel_config: panel_config::PanelConfigService::new(inventory.clone()),
+            blueprints: blueprints::BlueprintService::new(context.clone()),
+            panel_config: panel_config::PanelConfigService::new(context.clone()),
             panel_settings: panel_settings::SettingsService::new(
-                inventory.clone(),
+                context.clone(),
                 encryption.clone(),
             ),
-            themes: themes::ThemeService::new(inventory.clone()),
+            themes: themes::ThemeService::new(context.clone()),
             users: users::UserService::new(pool.clone(), ids, access.clone(), auth.clone()),
-            vnode_locations: LocationService::new(inventory.clone()),
-            workspaces: workspaces::WorkspaceService::new(inventory.clone()),
-            vnodes: VNodeService::new(inventory, encryption.clone()),
+            vnode_locations: LocationService::new(context.clone()),
+            workspaces: workspaces::WorkspaceService::new(context.clone()),
+            vnodes: VNodeService::new(context, encryption.clone()),
             encryption,
             access,
             roles,

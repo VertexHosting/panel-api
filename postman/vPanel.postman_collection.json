@@ -7741,7 +7741,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"remote_id\": \"{{remote_instance_id}}\"\n}",
+              "raw": "{\n    \"remote_id\": \"{{remote_instance_id}}\",\n    \"name\": \"api-01\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -8317,6 +8317,39 @@
               ]
             },
             "header": []
+          }
+        },
+        {
+          "name": "Rename instance",
+          "request": {
+            "method": "PUT",
+            "url": {
+              "raw": "{{base_url}}/v1/instances/{{instance_id}}/name",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "instances",
+                "{{instance_id}}",
+                "name"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"api-02\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           }
         },
         {
@@ -9268,6 +9301,40 @@
               ]
             },
             "header": []
+          }
+        },
+        {
+          "name": "Rename instance",
+          "request": {
+            "method": "PUT",
+            "url": {
+              "raw": "{{base_url}}/v1/me/instances/{{instance_id}}/name",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "me",
+                "instances",
+                "{{instance_id}}",
+                "name"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"api-02\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           }
         },
         {

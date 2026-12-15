@@ -99,7 +99,7 @@ async fn main() -> Result<()> {
     let monitoring = tokio::spawn(services.vnodes.clone().monitor_nodes());
     let state = state::new(services);
 
-    tracing::info!("Authentication, permissions, sessions and Resend email worker initialized");
+    tracing::info!("Authentication, permissions, sessions and email worker initialized");
 
     // 5. Build routes and serve until shutdown or worker lease loss.
     let app = api::routes(state);

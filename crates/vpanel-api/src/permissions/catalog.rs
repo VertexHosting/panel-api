@@ -121,6 +121,7 @@ catalog! {
     InstancesPorts = 136 => ("instances.ports", "Assign, rename and release forwarded ports", false, true),
     InstancesStats = 137 => ("instances.stats", "View live instance usage", false, true),
     InstancesForget = 138 => ("instances.forget", "Remove stale registrations without deleting the guest", false, true),
+    InstancesRename = 139 => ("instances.rename", "Rename instances in vPanel", false, true),
 
     WorkspacesCreate = 144 => ("workspaces.create", "Create shared workspaces", true, true),
     WorkspacesJoin = 145 => ("workspaces.join", "Accept workspace invitations", true, true),
@@ -132,6 +133,8 @@ catalog! {
     PanelConfigEmail = 157 => ("panel_config.email", "Change the outgoing email address and sender name", false, true),
     PanelConfigResendKey = 158 => ("panel_config.resend_key", "Replace the Resend API key", false, true),
     PanelConfigFrontendUrl = 159 => ("panel_config.frontend_url", "Change the trusted browser origin and destination for account links", false, true),
+    PanelConfigSmtp = 174 => ("panel_config.smtp", "Configure, check or remove the SMTP server used for account emails", false, true),
+    PanelConfigMailProvider = 175 => ("panel_config.mail_provider", "Switch email providers or turn off account email delivery", false, true),
 
     BlueprintsView = 160 => ("blueprints.view", "Browse stored packages and inspect their manifests", false, true),
     BlueprintsUpload = 161 => ("blueprints.upload", "Add packages to the shared blueprint library", false, true),
