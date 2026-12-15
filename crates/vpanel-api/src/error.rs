@@ -51,6 +51,9 @@ pub enum Error {
     #[error("Could not connect to PostgreSQL")]
     Database(#[source] sqlx::Error),
 
+    #[error(transparent)]
+    Migrations(#[from] crate::db::migrations::Error),
+
     #[error("Could not bind API listener")]
     Bind(#[source] std::io::Error),
 

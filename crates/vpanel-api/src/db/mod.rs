@@ -2,6 +2,7 @@ pub mod audit;
 pub mod auth;
 pub mod blueprints;
 pub mod instances;
+pub mod migrations;
 pub mod panel_config;
 pub mod rate_limits;
 pub mod roles;

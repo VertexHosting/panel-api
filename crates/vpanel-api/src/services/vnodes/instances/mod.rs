@@ -6,6 +6,7 @@ pub mod gateway;
 mod ports;
 pub mod preferences;
 pub mod sockets;
+pub mod favorite;
 
 use super::{VNodeService, transport::Connection};
 use crate::{
@@ -97,6 +98,7 @@ pub struct Summary {
     id: String,
     name: String,
     kind: Option<String>,
+    is_favorite: bool,
     maintenance: bool,
     workspace_id: Option<String>,
     workspace_name: Option<String>,
@@ -132,6 +134,7 @@ impl Summary {
             id: row.id.to_string(),
             name: row.name,
             kind: row.kind,
+            is_favorite: row.is_favorite,
             maintenance: row.maintenance_mode,
             admin: (scope == Scope::Admin).then(|| AdminInfo {
                 vnode_id: row.vnode_id.to_string(),

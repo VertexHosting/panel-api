@@ -13,6 +13,8 @@ fn inventory(scope: Scope) -> Router<AppState> {
     Router::new()
         .route("/", get(h::list))
         .route("/{id}", get(h::get).put(h::assign).delete(h::request))
+        .route("/{id}/favorite", post(h::favorite::<true>))
+        .route("/{id}/unfavorite", post(h::favorite::<false>))
         .route("/{id}/primary-application", put(h::primary_application))
         .route(
             "/{id}/{*path}",

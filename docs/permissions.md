@@ -8,8 +8,8 @@ The hierarchy direction is deliberately different: **position 0 is highest**.
 
 ## Bootstrap and ownership
 
-1. Apply migrations with `./dbox up`.
-2. Start the API, register an account and verify its email.
+1. Start the API. It applies pending migrations automatically.
+2. Register an account and verify its email.
 3. Run this explicit local command:
 
 ```sh

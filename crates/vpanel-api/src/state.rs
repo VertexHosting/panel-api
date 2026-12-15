@@ -1,12 +1,12 @@
 use crate::services::Services;
+use std::sync::Arc;
 
-#[derive(Clone)]
-pub struct AppState {
+pub type AppState = Arc<AppStateInner>;
+
+pub struct AppStateInner {
     pub services: Services,
 }
 
-impl AppState {
-    pub fn new(services: Services) -> Self {
-        Self { services }
-    }
+pub fn new(services: Services) -> AppState {
+    Arc::new(AppStateInner { services })
 }

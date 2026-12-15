@@ -21,7 +21,6 @@ use cli::Command;
 use config::Config;
 use error::{Error, Result};
 use services::{Services, access::AccessService, ids::IdService, roles::RoleService};
-use state::AppState;
 use std::time::Instant;
 use tokio::net::TcpListener;
 
@@ -43,10 +42,12 @@ async fn main() -> Result<()> {
     tracing::info!("Starting vPanel API v{}", env!("CARGO_PKG_VERSION"));
     tracing::info!("Configuration loaded");
 
-    // 2. Connect to PostgreSQL.
+    // 2. Prepare the database before acquiring a snowflake worker lease.
     let pool = db::connect(&config).await?;
 
     tracing::info!(max_connections = %config.db_max_connections, "PostgreSQL connected");
+
+    db::migrations::run(&pool).await?;
 
     // 3. Initialize the shared permission and hierarchy services.
     let (ids, mut lease) = IdService::acquire(pool.clone()).await?;
@@ -105,7 +106,7 @@ async fn main() -> Result<()> {
         "Encrypted vNode credentials verified"
     );
     let monitoring = tokio::spawn(services.vnodes.clone().monitor_nodes());
-    let state = AppState::new(services);
+    let state = state::new(services);
 
     tracing::info!("Authentication, permissions, sessions and Resend email worker initialized");
 

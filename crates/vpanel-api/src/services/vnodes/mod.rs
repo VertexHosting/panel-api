@@ -18,6 +18,7 @@ use crate::{
 pub use vnodes::VNode;
 
 // This identifier is authenticated with persisted ciphertext; never rename it.
+// damn there go my plans for today
 const TOKEN_PURPOSE: &str = "vnodes.api_token";
 
 #[derive(Clone)]

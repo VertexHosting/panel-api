@@ -18,6 +18,7 @@ use axum::{
     response::Response,
 };
 use serde::Deserialize;
+use crate::services::vnodes::instances::favorite;
 
 pub async fn primary_application(
     State(state): State<AppState>,
@@ -237,4 +238,24 @@ pub async fn request(
         request
     };
     service.guest_request(actor, scope, id, path, request).await
+}
+
+pub async fn favorite<const FAV: bool>(
+    State(state): State<AppState>,
+    Member(actor): Member,
+    SnowflakePath(instance_id): SnowflakePath,
+) -> Result<ApiResponse<&'static str>, ApiError> {
+    state.services.vnodes.favorite_instance(
+        actor,
+        favorite::Input {
+            fav: FAV,
+            instance_id,
+        }
+    )
+        .await?;
+
+    match FAV {
+        true => Ok(ApiResponse::ok("Instance added to favorites")),
+        false => Ok(ApiResponse::ok("Instance removed from favorites"))
+    }
 }

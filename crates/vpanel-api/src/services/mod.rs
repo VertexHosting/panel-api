@@ -26,7 +26,6 @@ use self::{
 use crate::{integrations::mail::MailService, security::passwords::PasswordService};
 use sqlx::PgPool;
 
-#[derive(Clone)]
 pub struct Services {
     pub blueprints: blueprints::BlueprintService,
     pub panel_config: panel_config::PanelConfigService,

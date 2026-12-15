@@ -176,7 +176,7 @@ mod tests {
         let services =
             crate::services::Services::new(pool, ids, passwords, mail, access, roles, encryption);
         let app = routes(
-            AppState::new(services),
+            crate::state::new(services),
             HeaderValue::from_static("http://localhost:3000"),
         );
 

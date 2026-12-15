@@ -21,6 +21,7 @@ pub struct Instance {
     pub owner_name: Option<String>,
     pub label: String,
     pub maintenance_mode: bool,
+    pub is_favorite: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -45,20 +46,7 @@ impl Viewer {
 // inventory can include instances outside their personal and shared access.
 macro_rules! inventory {
     ($filter:literal) => {
-        concat!(
-            "SELECT i.id, i.vnode_id, i.remote_id, i.name, i.kind, i.owner_id,
-                    u.username, u.name AS owner_name, n.label, n.maintenance_mode, w.id AS workspace_id,
-                    w.name AS workspace_name, w.owner_id AS workspace_owner,
-                    g.permissions, g.allowed, g.denied
-             FROM instances i
-             JOIN vnodes n ON i.vnode_id = n.id
-             LEFT JOIN users u ON i.owner_id = u.id AND u.deleted_at IS NULL
-             LEFT JOIN workspace_instances wi ON wi.instance_id = i.id
-             LEFT JOIN workspaces w ON w.id = wi.workspace_id
-             LEFT JOIN workspace_guest_access g ON g.instance_id = i.id AND g.user_id = $1
-             WHERE ($2::boolean OR i.owner_id = $1 OR w.owner_id = $1 OR g.user_id IS NOT NULL) ",
-            $filter
-        )
+        concat!(include_str!("instances/inventory.sql"), "\n", $filter)
     };
 }
 
@@ -70,12 +58,18 @@ pub async fn list(
     workspace: Option<i64>,
     personal: bool,
 ) -> Result<Vec<Instance>, sqlx::Error> {
+    // The cursor is still an instance ID. Look up its sort group once per page.
     sqlx::query_as(inventory!(
         "AND ($3::bigint IS NULL OR i.vnode_id = $3)
-         AND ($4::bigint IS NULL OR i.id < $4)
+         AND ($4::bigint IS NULL OR (f.instance_id IS NOT NULL, i.id) < (
+             EXISTS (
+                 SELECT 1 FROM instance_favorites
+                 WHERE user_id = $1 AND instance_id = $4
+             ), $4
+         ))
          AND ($5::bigint IS NULL OR w.id = $5)
          AND (NOT $6 OR (NOT $2 AND i.owner_id = $1))
-         ORDER BY i.id DESC LIMIT 101"
+         ORDER BY is_favorite DESC, i.id DESC LIMIT 101"
     ))
     .bind(viewer.user_id())
     .bind(viewer.is_admin())
@@ -211,4 +205,35 @@ pub async fn registrations(
         .bind(node)
         .fetch_all(pool)
         .await
+}
+
+pub async fn favorite(
+    pool: &sqlx::PgPool,
+    fav: bool,
+    user_id: i64,
+    instance_id: i64,
+) -> Result<(), sqlx::Error> {
+    if fav {
+        sqlx::query(r#"
+                INSERT INTO instance_favorites (user_id, instance_id)
+                VALUES ($1, $2)
+                ON CONFLICT DO NOTHING
+            "#)
+            .bind(user_id)
+            .bind(instance_id)
+            .execute(pool)
+            .await?;
+    } else {
+        sqlx::query(r#"
+                DELETE FROM instance_favorites
+                WHERE user_id = $1
+                AND instance_id = $2
+            "#)
+            .bind(user_id)
+            .bind(instance_id)
+            .execute(pool)
+            .await?;
+    }
+
+    Ok(())
 }
