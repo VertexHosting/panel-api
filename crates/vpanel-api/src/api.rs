@@ -20,7 +20,7 @@ use axum::{
     routing::{get, post, put},
 };
 use tower_http::{
-    cors::CorsLayer,
+    cors::{AllowOrigin, CorsLayer},
     trace::{DefaultOnResponse, TraceLayer},
 };
 use tracing::{Level, Span};
@@ -32,7 +32,14 @@ fn admin_routes(state: AppState) -> Router<AppState> {
 
     let library = Router::new()
         .route("/themes", get(themes::list).post(themes::import))
-        .route("/themes/{id}", axum::routing::delete(themes::delete))
+        .route(
+            "/themes/{id}",
+            put(themes::editor::replace).delete(themes::delete),
+        )
+        .route("/themes/editor/open", post(themes::editor::open))
+        .route("/themes/editor/build", post(themes::editor::build))
+        .route("/themes/editor/preview", post(themes::editor::preview))
+        .route("/themes/{id}/editor", get(themes::editor::stored))
         .route("/themes/{id}/download", get(themes::download))
         .route("/themes/{id}/thumbnail", get(themes::thumbnail))
         .route("/themes/{id}/preview", get(themes::preview))
@@ -47,6 +54,10 @@ fn admin_routes(state: AppState) -> Router<AppState> {
 
     Router::new()
         .merge(library)
+        .route(
+            "/panel-config/settings",
+            get(panel_config::settings).patch(panel_config::update_settings),
+        )
         .route(
             "/panel-config/presets",
             get(panel_config::list).post(panel_config::create),
@@ -68,7 +79,7 @@ fn admin_routes(state: AppState) -> Router<AppState> {
         ))
 }
 
-pub fn routes(state: AppState, frontend_origin: HeaderValue) -> Router {
+pub fn routes(state: AppState) -> Router {
     let v1 = Router::new()
         .merge(admin_routes(state.clone()))
         .merge(access::routes())
@@ -104,7 +115,7 @@ pub fn routes(state: AppState, frontend_origin: HeaderValue) -> Router {
         .route("/me/sessions/{id}", axum::routing::delete(sessions::revoke));
 
     let cors = CorsLayer::new()
-        .allow_origin(frontend_origin.clone())
+        .allow_origin(AllowOrigin::predicate(browser::allow_origin))
         .allow_credentials(true)
         .allow_headers([
             header::AUTHORIZATION,
@@ -124,10 +135,11 @@ pub fn routes(state: AppState, frontend_origin: HeaderValue) -> Router {
         .fallback(async || ApiError::NotFound)
         .method_not_allowed_fallback(async || ApiError::MethodNotAllowed)
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
-        .layer(middleware::from_fn(move |request, next| {
-            browser::protect(request, next, frontend_origin.clone())
-        }))
         .layer(cors)
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            browser::protect,
+        ))
         .layer(middleware::from_fn(response_headers))
         .layer(
             TraceLayer::new_for_http()
@@ -193,10 +205,7 @@ mod tests {
         let encryption = crate::services::encryption::EncryptionService::for_tests();
         let services =
             crate::services::Services::new(pool, ids, passwords, mail, access, roles, encryption);
-        let app = routes(
-            crate::state::new(services),
-            HeaderValue::from_static("http://localhost:3000"),
-        );
+        let app = routes(crate::state::new(services));
 
         for (method, uri, expected) in [
             ("GET", "/v1/health", StatusCode::OK),

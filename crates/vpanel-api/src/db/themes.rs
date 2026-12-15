@@ -57,6 +57,14 @@ pub async fn insert(
     .execute(&mut **tx)
     .await?;
 
+    insert_assets(tx, id, theme).await
+}
+
+async fn insert_assets(
+    tx: &mut Transaction<'_>,
+    id: i64,
+    theme: &Theme,
+) -> Result<(), sqlx::Error> {
     for (path, asset) in &theme.assets {
         sqlx::query(
             "INSERT INTO theme_assets (theme_id, path, mime, content) VALUES ($1, $2, $3, $4)",
@@ -69,6 +77,60 @@ pub async fn insert(
         .await?;
     }
     Ok(())
+}
+
+pub async fn in_use(pool: &PgPool, id: i64) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS(SELECT FROM vpanel_config WHERE theme_id = $1)")
+        .bind(id)
+        .fetch_one(pool)
+        .await
+}
+
+pub async fn replace(
+    tx: &mut Transaction<'_>,
+    id: i64,
+    expected: &str,
+    filename: &str,
+    package: &[u8],
+    theme: &Theme,
+) -> Result<bool, sqlx::Error> {
+    // Preset assignment takes FOR KEY SHARE. Hold the conflicting lock before
+    // checking references so no preset can start using an unreviewed revision.
+    let revision: Option<String> = sqlx::query_scalar(
+        "SELECT encode(sha256(package), 'hex') FROM themes WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if revision.as_deref() != Some(expected) {
+        return Ok(false);
+    }
+
+    let manifest = &theme.manifest;
+    let result = sqlx::query(
+        "UPDATE themes SET name = $2, author = $3, version = $4, appearance = $5,
+            filename = $6, package = $7, stylesheet = $8
+         WHERE id = $1 AND NOT EXISTS(SELECT FROM vpanel_config WHERE theme_id = $1)",
+    )
+    .bind(id)
+    .bind(&manifest.name)
+    .bind(&manifest.author)
+    .bind(&manifest.version)
+    .bind(&manifest.extends)
+    .bind(filename)
+    .bind(package)
+    .bind(&theme.css)
+    .execute(&mut **tx)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Ok(false);
+    }
+    sqlx::query("DELETE FROM theme_assets WHERE theme_id = $1")
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    insert_assets(tx, id, theme).await?;
+    Ok(true)
 }
 
 pub async fn file(pool: &PgPool, id: i64) -> Result<Option<File>, sqlx::Error> {

@@ -1,14 +1,21 @@
 # Building a vPanel theme
 
-Open **Administration → Panel config → Themes** and download **Example package**.
-Aurora is a working `.vpt` you can unpack, edit and import again. Each upload
-gets a new ID, so you can keep a known good version while trying a new one.
+Open **Administration → Panel config → Themes → Open theme editor**.
+Fill in **Package**, pick colors, add assets and edit **theme.css**.
+**Validate** builds the file and checks it with the same parser used for
+imports. Choose **Preview** to try it in the editor, **Download** for a
+standalone `.vpt` or **Save to library** to make it available to presets.
+
+Use **Open file** to edit a local package. The pencil next to a library
+theme opens a stored package. **Save as copy** gives the result a new ID.
+Only unused themes can be replaced. If a preset uses the original,
+save a copy and switch the preset after reviewing it.
 
 A theme runs on the whole panel, including sign-in. Review its CSS before you
 preview or publish it. A stylesheet can hide controls or make them misleading.
 Never bundle secrets. Visitors can download the active stylesheet and assets.
 
-## Make your own package
+## Build a package manually
 
 A `.vpt` is a ZIP file with `manifest.json` and `theme.css` at its root.
 Start with just those two files. Add an optional `preview.png` thumbnail and
@@ -141,6 +148,11 @@ PostgreSQL in one transaction. Export returns the original bytes. See
 | --- | --- |
 | `GET` | List imported packages |
 | `POST` | Import one multipart file named `theme` |
+| `POST /editor/open` | Open a local multipart `theme` for editing |
+| `POST /editor/build` | Build and validate a downloadable archive. Each multipart field name is a package path |
+| `POST /editor/preview` | Resolve CSS references from a multipart `theme` without storing anything |
+| `GET /{id}/editor` | Open a stored package with its SHA-256 and preset usage |
+| `PUT /{id}?expected_sha256=…` | Replace an unused theme with a multipart `theme`. A changed or referenced file returns 409 |
 | `GET /{id}/thumbnail` | Fetch the optional thumbnail |
 | `GET /{id}/preview` | Get a JSON array of CSS strings and `{"asset":"assets/…"}` references |
 | `GET /{id}/preview/assets/{path}` | Fetch a private preview asset |

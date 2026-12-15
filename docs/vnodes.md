@@ -392,7 +392,9 @@ Metadata reads do not decrypt tokens.
 3. Set `ENCRYPTION_ACTIVE_KEY_ID` to the new ID and restart the API processes.
 4. POST `/vnodes/{id}/credentials/rewrap` for each affected registration. The raw
    vNode token is retained; no caller needs to read it.
-5. Retire an old key only after no stored credential references it and all writers
+5. In **Panel config → Email and frontend**, replace or re-enter the Resend API
+   key to encrypt it under the new key ID. vNode rewrap only covers vNode tokens.
+6. Retire an old key only after no stored credential references it and all writers
    have switched to the new active key. Keep keys required by retained backups.
 
 Never replace the bytes associated with an existing key ID. Token rotation is a

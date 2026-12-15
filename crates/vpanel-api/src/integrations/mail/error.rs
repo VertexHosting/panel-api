@@ -6,9 +6,6 @@ pub enum Error {
     #[error("Resend rejected the email (HTTP {0})")]
     Rejected(reqwest::StatusCode),
 
-    #[error("Could not build frontend link")]
-    Url(#[from] url::ParseError),
-
     #[error("Email queue is full or unavailable")]
     QueueUnavailable,
 

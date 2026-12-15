@@ -6,7 +6,6 @@ use std::{env, net::SocketAddr, num::NonZeroU32};
 
 pub struct Config {
     pub encryption: encryption::EncryptionConfig,
-    pub mail: mail::MailConfig,
     pub api_host: SocketAddr,
     pub database_url: String,
     pub db_max_connections: NonZeroU32,
@@ -34,13 +33,10 @@ impl Config {
             .parse()
             .map_err(Error::MaxConnections)?;
 
-        let mail = mail::MailConfig::load()?;
-
         let encryption = encryption::EncryptionConfig::load()?;
 
         Ok(Self {
             encryption,
-            mail,
             api_host,
             database_url,
             db_max_connections,

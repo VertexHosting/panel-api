@@ -1,12 +1,44 @@
-use super::{Error, MAX_PACKAGE_BYTES, invalid};
+use super::{Error, MAX_PACKAGE_BYTES, Theme, invalid};
 use std::{
     collections::BTreeMap,
-    io::{Cursor, Read},
+    io::{Cursor, Read, Write},
 };
-use zip::ZipArchive;
+use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
-const MAX_EXPANDED: u64 = 20_000_000;
-const MAX_ENTRIES: usize = 128;
+pub const MAX_EXPANDED: u64 = 20_000_000;
+pub const MAX_ENTRIES: usize = 128;
+
+/// Return an archive only if the exact bytes pass the normal importer.
+pub fn build(files: BTreeMap<String, impl AsRef<[u8]>>) -> Result<Vec<u8>, Error> {
+    if files.len() > MAX_ENTRIES {
+        return Err(invalid("A theme can contain up to 128 entries"));
+    }
+
+    let mut remaining = MAX_EXPANDED;
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    for (path, data) in files {
+        let bytes = data.as_ref();
+        if path.len() > 200 || path.ends_with('/') || bytes.len() as u64 > remaining {
+            return Err(invalid(
+                "Invalid theme path or package exceeds 20 MB unpacked",
+            ));
+        }
+        remaining -= bytes.len() as u64;
+        writer
+            .start_file(path, options)
+            .map_err(|_| invalid("Invalid theme path"))?;
+        writer
+            .write_all(bytes)
+            .map_err(|_| invalid("Cannot write theme file"))?;
+    }
+    let package = writer
+        .finish()
+        .map_err(|_| invalid("Cannot finish theme package"))?
+        .into_inner();
+    Theme::read(&package)?;
+    Ok(package)
+}
 
 // Check the ZIP32 directory before allocating per-entry state. ZIP readers
 // may coalesce duplicate names, so compare the count after parsing too.

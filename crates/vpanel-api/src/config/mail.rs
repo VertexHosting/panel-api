@@ -1,10 +1,13 @@
 use super::setting;
 use crate::error::{Error, Result};
 use url::Url;
+use zeroize::Zeroizing;
 
-#[derive(Clone)]
+pub const RESEND_ENDPOINT: &str = "https://api.resend.com/emails";
+
+/// Environment values are read only while seeding an empty installation.
 pub struct MailConfig {
-    pub api_key: String,
+    pub api_key: Zeroizing<String>,
     pub sender_address: String,
     pub sender_name: String,
     pub frontend_url: Url,
@@ -12,48 +15,15 @@ pub struct MailConfig {
 
 impl MailConfig {
     pub fn load() -> Result<Self> {
-        let api_key = required("RESEND_API_KEY")?;
-        let sender_address = crate::security::email::normalize(&required("EMAIL_FROM_ADDRESS")?)
-            .ok_or(Error::Configuration(
-                "EMAIL_FROM_ADDRESS must be a bare email address",
-            ))?;
+        let api_key = Zeroizing::new(required("RESEND_API_KEY")?);
+        validate_key(&api_key).map_err(Error::Configuration)?;
 
-        let sender_name = setting("EMAIL_FROM_NAME", "Vertex")?;
-
-        if sender_name
-            .chars()
-            .any(|character| matches!(character, '\r' | '\n' | '<' | '>'))
-        {
-            return Err(Error::Configuration(
-                "EMAIL_FROM_NAME contains invalid characters",
-            ));
-        }
-
-        let mut frontend_url = Url::parse(&setting("FRONTEND_URL", "http://localhost:3000/")?)
-            .map_err(|_| Error::Configuration("FRONTEND_URL must be an absolute URL"))?;
-
-        let local = matches!(
-            frontend_url.host_str(),
-            Some("localhost" | "127.0.0.1" | "[::1]")
-        );
-        let secure = frontend_url.scheme() == "https" || (frontend_url.scheme() == "http" && local);
-
-        if !secure
-            || !frontend_url.username().is_empty()
-            || frontend_url.password().is_some()
-            || frontend_url.query().is_some()
-            || frontend_url.fragment().is_some()
-        {
-            return Err(Error::Configuration(
-                "FRONTEND_URL must use HTTPS (HTTP is allowed on localhost), without credentials, query or fragment",
-            ));
-        }
-
-        // Treat an optional frontend path as a directory for action links.
-        if !frontend_url.path().ends_with('/') {
-            let path = format!("{}/", frontend_url.path());
-            frontend_url.set_path(&path);
-        }
+        let sender_address =
+            address(&required("EMAIL_FROM_ADDRESS")?).map_err(Error::Configuration)?;
+        let sender_name =
+            name(&setting("EMAIL_FROM_NAME", "Vertex")?).map_err(Error::Configuration)?;
+        let frontend_url = frontend(&setting("FRONTEND_URL", "http://localhost:3000/")?)
+            .map_err(Error::Configuration)?;
 
         Ok(Self {
             api_key,
@@ -64,12 +34,79 @@ impl MailConfig {
     }
 }
 
+pub fn validate_key(value: &str) -> std::result::Result<(), &'static str> {
+    if value.is_empty() || value.len() > 1024 || !value.bytes().all(|c| c.is_ascii_graphic()) {
+        return Err("Enter a Resend API key without spaces or control characters");
+    }
+    Ok(())
+}
+
+pub fn address(value: &str) -> std::result::Result<String, &'static str> {
+    if value.chars().any(char::is_control) {
+        return Err("Invalid email sender address");
+    }
+    crate::security::email::normalize(value).ok_or("Enter a bare email sender address")
+}
+
+pub fn name(value: &str) -> std::result::Result<String, &'static str> {
+    if value.chars().count() > 100
+        || value
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '<' | '>' | '\u{2028}' | '\u{2029}'))
+    {
+        return Err("Use a sender name up to 100 characters without angle brackets or line breaks");
+    }
+    Ok(value.trim().to_owned())
+}
+
+pub fn frontend(value: &str) -> std::result::Result<Url, &'static str> {
+    if value.chars().any(char::is_control) || value.contains('\\') {
+        return Err("Invalid frontend URL");
+    }
+    let value = value.trim();
+    let Some((scheme, rest)) = value.split_once("://") else {
+        return Err("Enter a full frontend URL");
+    };
+    if !scheme.eq_ignore_ascii_case("https") && !scheme.eq_ignore_ascii_case("http") {
+        return Err("Enter a full frontend URL");
+    }
+    if rest.starts_with('/')
+        || rest
+            .split('/')
+            .next()
+            .is_some_and(|host| host.contains('@'))
+    {
+        return Err("Enter a frontend URL without credentials");
+    }
+    let mut url = Url::parse(value).map_err(|_| "Enter a full frontend URL")?;
+    let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    let secure = url.scheme() == "https" || (url.scheme() == "http" && local);
+
+    if !secure
+        || !url.has_host()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || url.port() == Some(0)
+    {
+        return Err("Use HTTPS, or HTTP on localhost, without credentials, query or fragment");
+    }
+
+    // Treat a base path as a directory for account links.
+    if !url.path().ends_with('/') {
+        url.set_path(&format!("{}/", url.path()));
+    }
+    if url.as_str().len() > 2048 {
+        return Err("Frontend URL exceeds 2048 characters");
+    }
+    Ok(url)
+}
+
 fn required(name: &'static str) -> Result<String> {
     let value = setting(name, "")?;
-
     if value.trim().is_empty() {
         return Err(Error::MissingConfiguration(name));
     }
-
     Ok(value)
 }

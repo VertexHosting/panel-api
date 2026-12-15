@@ -124,11 +124,14 @@ catalog! {
 
     WorkspacesCreate = 144 => ("workspaces.create", "Create shared workspaces", true, true),
     WorkspacesJoin = 145 => ("workspaces.join", "Accept workspace invitations", true, true),
-    PanelConfigView = 152 => ("panel_config.view", "View configuration presets", false, true),
+    PanelConfigView = 152 => ("panel_config.view", "View panel settings and configuration presets", false, true),
     PanelConfigCreate = 153 => ("panel_config.create", "Create inactive presets", false, true),
     PanelConfigUpdate = 154 => ("panel_config.update", "Edit configuration presets", false, true),
     PanelConfigActivate = 155 => ("panel_config.activate", "Activate a preset or publish changes to the active preset", false, true),
     PanelConfigDelete = 156 => ("panel_config.delete", "Delete inactive presets", false, true),
+    PanelConfigEmail = 157 => ("panel_config.email", "Change the outgoing email address and sender name", false, true),
+    PanelConfigResendKey = 158 => ("panel_config.resend_key", "Replace the Resend API key", false, true),
+    PanelConfigFrontendUrl = 159 => ("panel_config.frontend_url", "Change the trusted browser origin and destination for account links", false, true),
 
     BlueprintsView = 160 => ("blueprints.view", "Browse stored packages and inspect their manifests", false, true),
     BlueprintsUpload = 161 => ("blueprints.upload", "Add packages to the shared blueprint library", false, true),
@@ -143,6 +146,7 @@ catalog! {
     ThemesExport = 170 => ("themes.export", "Download original theme packages", false, true),
     ThemesApply = 171 => ("themes.apply", "Assign and publish custom themes through panel presets", false, true),
     ThemesDelete = 172 => ("themes.delete", "Delete themes that no preset uses", false, true),
+    ThemesUpdate = 173 => ("themes.update", "Replace themes that no preset uses", false, true),
 
     AdminAccess = 146 => ("admin.access", "Access the admin panel and administrative API routes. Each action still requires its own permission.", false, true),
 }

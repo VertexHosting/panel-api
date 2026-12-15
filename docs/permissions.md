@@ -312,6 +312,26 @@ POST to `/{id}/activate` switches presets atomically. Activation and changes to
 the active preset require `panel_config.activate` (155). DELETE on `/{id}`
 requires `panel_config.delete` (156) and an inactive preset.
 
+### Email and frontend
+
+`GET /v1/panel-config/settings` requires `admin.access` and `panel_config.view`.
+It returns `frontend_url`, `email_from_name`, `email_from_address`, a boolean
+`resend_configured` and a decimal string `revision`. The Resend key is write-only.
+
+PATCH the same route with the last `revision` and the fields to change. Every
+field in the request requires its own permission in addition to the two above.
+
+| Fields | Additional permission | Bit |
+| --- | --- | --- |
+| `email_from_address`, `email_from_name` | `panel_config.email` | 157 |
+| `resend_api_key` | `panel_config.resend_key` | 158 |
+| `frontend_url` | `panel_config.frontend_url` | 159 |
+
+Omitted fields stay unchanged. A stale revision returns 409. An unauthorized
+field rejects the entire update. Audit entries list the changed field names only.
+These settings apply across presets. Grant URL access carefully because it
+controls both the trusted browser origin and the destination of password resets.
+
 ### Custom themes
 
 The [theme library](themes.md) requires `admin.access`, `panel_config.view` and
@@ -323,6 +343,11 @@ The [theme library](themes.md) requires `admin.access`, `panel_config.view` and
 | Export the original file | `themes.export` | 170 |
 | Assign, remove or publish a custom theme | `themes.apply` | 171 |
 | Delete an unused theme | `themes.delete` | 172 |
+| Replace an unused theme | `themes.update` | 173 |
+
+Creating, opening a local file, previewing a draft and building a new package
+use `themes.import`. Opening a library theme for editing also requires
+`themes.export`. Replacement requires all three of import, export and update.
 
 Preset permissions still apply. Activating a different preset requires
 `themes.apply` and `themes.view` if either preset uses a custom theme.

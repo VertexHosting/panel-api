@@ -3,12 +3,37 @@ use crate::{
     extractors::{json::Json, path::SnowflakePath, permissions::Require},
     permissions::Permission,
     response::{ApiError, ApiResponse},
-    services::panel_config::{Action, Input},
+    services::{
+        panel_config::{Action, Input},
+        panel_settings::{Output, Update},
+    },
     state::AppState,
 };
 use axum::extract::State;
 
 type Viewer = Require<{ Permission::PanelConfigView as u16 }>;
+
+pub async fn settings(
+    State(state): State<AppState>,
+    _: Viewer,
+) -> Result<ApiResponse<Output>, ApiError> {
+    Ok(ApiResponse::ok(
+        state.services.panel_settings.current().await?,
+    ))
+}
+
+pub async fn update_settings(
+    State(state): State<AppState>,
+    user: Viewer,
+    Json(input): Json<Update>,
+) -> Result<ApiResponse<Output>, ApiError> {
+    let updated = state
+        .services
+        .panel_settings
+        .update(&user.actor.principal, input)
+        .await?;
+    Ok(ApiResponse::ok(updated))
+}
 
 pub async fn current(State(state): State<AppState>) -> Result<ApiResponse<PublicConfig>, ApiError> {
     Ok(ApiResponse::ok(

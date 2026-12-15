@@ -7,12 +7,19 @@ Unknown JSON fields are rejected.
 
 ## Configuration
 
+The first API process to initialize an empty settings table imports these values.
+
 ```dotenv
 FRONTEND_URL=http://localhost:3000/
 RESEND_API_KEY=
 EMAIL_FROM_ADDRESS=
 EMAIL_FROM_NAME=Vertex
 ```
+
+After initialization, [panel settings](permissions.md#email-and-frontend) in
+PostgreSQL take precedence across all replicas. The API never writes to `.env`.
+Each outgoing message uses the URL, sender and decrypted Resend key from a
+single read. Retries reuse that snapshot and the same idempotency key.
 
 The sender must be permitted by your Resend account. HTTPS is required for the
 frontend URL except on localhost. CORS allows the configured frontend origin,
@@ -67,7 +74,7 @@ no-store`; passwords and tokens are never put in request paths or application lo
 
 ## Email links
 
-The frontend needs pages at these paths relative to `FRONTEND_URL`:
+The frontend needs pages at these paths relative to the saved frontend URL.
 
 - `auth/setup#token=...`
 - `auth/verify-email#token=...`
@@ -188,9 +195,9 @@ Path=/ and a Max-Age matching the session expiry. The browser response omits the
 raw token. Existing bearer clients retain their JSON token flow.
 
 Cookie-authenticated mutations and browser login require the custom header and
-an Origin exactly matching the configured FRONTEND_URL origin. Credentialed CORS
-allows only that origin. Secure is enabled except for the explicit local frontend
-origins http://localhost:3000 and http://127.0.0.1:3000. Production must use HTTPS
+an Origin exactly matching the saved frontend URL's origin. Credentialed CORS
+and browser WebSocket handshakes use the same check. Secure is enabled except for
+the local origins http://localhost:3000 and http://127.0.0.1:3000. Production must use HTTPS
 and deploy the frontend/API on the same site for SameSite=Lax cookies.
 Logout, account deletion, password changes and all-session revocation clear the
 cookie on success. Individually revoked sessions are rejected by the database.

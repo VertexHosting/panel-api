@@ -60,8 +60,11 @@ DB_TYPE=postgres ./dbox status
 ## Authentication setup
 
 Configure `FRONTEND_URL`, `RESEND_API_KEY`, `EMAIL_FROM_ADDRESS` and
-`EMAIL_FROM_NAME` in `.env` before starting. Email verification is required before
-login. The sender must be permitted by Resend.
+`EMAIL_FROM_NAME` in `.env` before the first start. The API imports these once
+into PostgreSQL and encrypts the Resend key. Use **Administration → Panel config
+→ Email and frontend** for subsequent changes. All replicas must share a database
+and encryption keyring. Email verification is required before login, so choose
+a sender permitted by Resend.
 
 See [docs/auth.md](docs/auth.md) for request bodies, frontend email links, session
 behavior and security limits.

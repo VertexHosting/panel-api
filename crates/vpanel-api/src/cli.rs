@@ -3,6 +3,7 @@ use crate::error::{Error, Result};
 pub enum Command {
     Serve,
     BootstrapOwner(String),
+    SetFrontendUrl(String),
     TransferOwner { from: String, to: String },
     Help,
 }
@@ -17,6 +18,9 @@ impl Command {
             [command, email] if command == "--bootstrap-owner" => {
                 Ok(Self::BootstrapOwner(email.clone()))
             }
+            [command, url] if command == "--set-frontend-url" => {
+                Ok(Self::SetFrontendUrl(url.clone()))
+            }
             [command, from, to] if command == "--transfer-owner" => Ok(Self::TransferOwner {
                 from: from.clone(),
                 to: to.clone(),
@@ -27,8 +31,16 @@ impl Command {
         }
     }
 
-    pub async fn execute_local(&self, roles: &crate::services::roles::RoleService) -> Result<()> {
+    pub async fn execute_local(
+        &self,
+        roles: &crate::services::roles::RoleService,
+        pool: &sqlx::PgPool,
+        ids: &crate::services::ids::IdService,
+    ) -> Result<()> {
         match self {
+            Self::SetFrontendUrl(url) => {
+                crate::services::panel_settings::set_frontend_url(pool, ids, url).await?;
+            }
             Self::BootstrapOwner(email) => {
                 let user_id = roles.bootstrap_owner(email).await?;
                 tracing::info!(%user_id, "Owner access granted by local bootstrap");
@@ -38,7 +50,7 @@ impl Command {
                 tracing::info!(%user_id, "Ownership transferred by local CLI");
             }
             Self::Serve | Self::Help => {
-                return Err(Error::Configuration("Expected a local ownership command"));
+                return Err(Error::Configuration("Expected a local command"));
             }
         }
 
@@ -47,7 +59,7 @@ impl Command {
 
     pub fn print_help() {
         println!(
-            "vPanel API v{}\n\nUsage:\n  vpanel-api\n  vpanel-api --bootstrap-owner <verified-email>\n  vpanel-api --transfer-owner <current-owner-email> <verified-target-email>",
+            "vPanel API v{}\n\nUsage:\n  vpanel-api\n  vpanel-api --bootstrap-owner <verified-email>\n  vpanel-api --transfer-owner <current-owner-email> <verified-target-email>\n  vpanel-api --set-frontend-url <url>",
             env!("CARGO_PKG_VERSION")
         );
     }

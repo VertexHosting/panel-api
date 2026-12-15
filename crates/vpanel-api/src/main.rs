@@ -55,11 +55,8 @@ async fn main() -> Result<()> {
     let roles = RoleService::new(pool.clone(), ids.clone(), access.clone());
     roles.initialize().await?;
 
-    if matches!(
-        command,
-        Command::BootstrapOwner(_) | Command::TransferOwner { .. }
-    ) {
-        let result = command.execute_local(&roles).await;
+    if !matches!(command, Command::Serve) {
+        let result = command.execute_local(&roles, &pool, &ids).await;
         let release = lease.release().await;
         pool.close().await;
 
@@ -74,20 +71,14 @@ async fn main() -> Result<()> {
         .await
         .map_err(Error::Bind)?;
 
-    let frontend_origin = config
-        .mail
-        .frontend_url
-        .origin()
-        .ascii_serialization()
-        .parse()
-        .map_err(|_| Error::Configuration("Invalid FRONTEND_URL origin"))?;
-
-    let (mail, mut mail_worker) = integrations::mail::MailService::new(config.mail)?;
+    let encryption = services::encryption::EncryptionService::new(config.encryption);
+    services::panel_settings::initialize(&pool, &ids, &encryption).await?;
+    let (mail, mut mail_worker) =
+        integrations::mail::MailService::new(pool.clone(), encryption.clone())?;
     let passwords = security::passwords::PasswordService::new()
         .await
         .map_err(services::auth::Error::from)?;
 
-    let encryption = services::encryption::EncryptionService::new(config.encryption);
     let services = Services::new(
         pool.clone(),
         ids,
@@ -111,7 +102,7 @@ async fn main() -> Result<()> {
     tracing::info!("Authentication, permissions, sessions and Resend email worker initialized");
 
     // 5. Build routes and serve until shutdown or worker lease loss.
-    let app = api::routes(state, frontend_origin);
+    let app = api::routes(state);
     let server_result = server::serve(listener, app, &lease, started).await;
 
     monitoring.abort();

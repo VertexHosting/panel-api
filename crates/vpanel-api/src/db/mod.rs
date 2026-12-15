@@ -4,6 +4,7 @@ pub mod blueprints;
 pub mod instances;
 pub mod migrations;
 pub mod panel_config;
+pub mod panel_settings;
 pub mod rate_limits;
 pub mod roles;
 pub mod themes;

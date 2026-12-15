@@ -1,9 +1,13 @@
 use super::{Email, Error};
+use crate::{
+    config::mail::{MailConfig, RESEND_ENDPOINT},
+    services::{encryption::EncryptionService, panel_settings},
+};
 use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
-use std::{sync::Arc, time::Duration};
+use sqlx::PgPool;
+use std::time::Duration;
 
-const SEND_URL: &str = "https://api.resend.com/emails";
 const MAX_ATTEMPTS: u32 = 3;
 
 #[derive(Serialize)]
@@ -21,12 +25,12 @@ struct SentEmail {
 
 pub(super) struct Transport {
     client: Client,
-    api_key: Arc<str>,
-    sender: String,
+    pool: PgPool,
+    encryption: EncryptionService,
 }
 
 impl Transport {
-    pub(super) fn new(api_key: String, sender: String) -> Result<Self, Error> {
+    pub(super) fn new(pool: PgPool, encryption: EncryptionService) -> Result<Self, Error> {
         let client = Client::builder()
             .timeout(Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())
@@ -34,14 +38,55 @@ impl Transport {
 
         Ok(Self {
             client,
-            api_key: Arc::from(api_key),
-            sender,
+            pool,
+            encryption,
         })
     }
 
+    async fn settings(&self) -> crate::error::Result<MailConfig> {
+        for attempt in 1..MAX_ATTEMPTS {
+            match panel_settings::delivery(&self.pool, &self.encryption).await {
+                Err(crate::error::Error::Database(_)) => {
+                    tokio::time::sleep(Duration::from_secs(u64::from(attempt))).await;
+                }
+                result => return result,
+            }
+        }
+        panel_settings::delivery(&self.pool, &self.encryption).await
+    }
+
     pub(super) async fn deliver(&self, email: Email) {
+        // Take one snapshot per delivery so retries keep the same message and credentials.
+        let Ok(config) = self.settings().await else {
+            tracing::error!("Could not load encrypted mail settings");
+            return;
+        };
+        let sender = if config.sender_name.is_empty() {
+            config.sender_address
+        } else {
+            format!("{} <{}>", config.sender_name, config.sender_address)
+        };
+        let Ok(mut link) = config.frontend_url.join(email.path) else {
+            tracing::error!("Could not build frontend link");
+            return;
+        };
+        link.set_fragment(Some(&format!("token={}", email.token.as_str())));
+        let body = format!(
+            "{}\n\n{link}\n\nIf you didn't request this, you can ignore this email.",
+            email.description
+        );
+        let request = Request {
+            from: &sender,
+            to: [&email.recipient],
+            subject: &email.subject,
+            text: &body,
+        };
+
         for attempt in 1..=MAX_ATTEMPTS {
-            match self.send(&email).await {
+            match self
+                .send(&request, &config.api_key, email.verification_id)
+                .await
+            {
                 Ok(id) => {
                     tracing::info!(email_id = id, "Verification email accepted by Resend");
                     return;
@@ -58,24 +103,19 @@ impl Transport {
         }
     }
 
-    async fn send(&self, email: &Email) -> Result<String, Error> {
-        let request = Request {
-            from: &self.sender,
-            to: [&email.recipient],
-            subject: &email.subject,
-            text: &email.body,
-        };
-
+    async fn send(
+        &self,
+        request: &Request<'_>,
+        api_key: &str,
+        verification_id: i64,
+    ) -> Result<String, Error> {
         // Reuse the key on retries, including ambiguous network failures.
         let response = self
             .client
-            .post(SEND_URL)
-            .bearer_auth(self.api_key.as_ref())
-            .header(
-                "Idempotency-Key",
-                format!("verification/{}", email.verification_id),
-            )
-            .json(&request)
+            .post(RESEND_ENDPOINT)
+            .bearer_auth(api_key)
+            .header("Idempotency-Key", format!("verification/{verification_id}"))
+            .json(request)
             .send()
             .await?;
 

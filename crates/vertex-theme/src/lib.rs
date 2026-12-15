@@ -3,7 +3,8 @@ mod archive;
 mod assets;
 pub mod css;
 
-use serde::Deserialize;
+pub use archive::{MAX_ENTRIES, MAX_EXPANDED, build};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub const MAX_PACKAGE_BYTES: u64 = 10_000_000;
@@ -16,7 +17,7 @@ fn invalid(message: impl Into<String>) -> Error {
     Error(message.into())
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
     pub name: String,
@@ -62,6 +63,8 @@ pub struct Asset {
 
 pub struct Theme {
     pub manifest: Manifest,
+    /// The editor must preserve comments and original URL spelling.
+    pub source: String,
     pub css: String,
     pub assets: BTreeMap<String, Asset>,
 }
@@ -77,13 +80,13 @@ impl Theme {
         let source = files
             .remove("theme.css")
             .ok_or_else(|| invalid("Missing theme.css at the package root"))?;
-        let source =
-            std::str::from_utf8(&source).map_err(|_| invalid("Use UTF-8 for theme.css"))?;
-        let css = css::rewrite(source, &files)?;
+        let source = String::from_utf8(source).map_err(|_| invalid("Use UTF-8 for theme.css"))?;
+        let css = css::rewrite(&source, &files)?;
         let assets = assets::validate(files)?;
 
         Ok(Self {
             manifest,
+            source,
             css,
             assets,
         })

@@ -1,3 +1,5 @@
+pub mod editor;
+
 use crate::{
     db::themes::{Asset, Summary},
     extractors::{path::SnowflakePath, permissions::Require},
@@ -78,6 +80,16 @@ pub async fn import(
     request: Request,
 ) -> Result<ApiResponse<String>, ApiError> {
     user.actor.require(Permission::ThemesImport)?;
+    let (filename, package, theme) = checked_upload(request).await?;
+    let id = state
+        .services
+        .themes
+        .import(&user.actor.principal, &filename, &package, theme)
+        .await?;
+    Ok(ApiResponse::created(id))
+}
+
+async fn checked_upload(request: Request) -> Result<(String, axum::body::Bytes, Theme), ApiError> {
     let slot = IMPORTS.try_acquire().map_err(|_| ApiError::Unavailable)?;
     let (filename, package) = timeout(Duration::from_secs(60), read_upload(request))
         .await
@@ -89,12 +101,7 @@ pub async fn import(
             .await
             .map_err(|_| ApiError::Internal)?;
     let theme = theme.map_err(|error| ApiError::Theme(error.to_string()))?;
-    let id = state
-        .services
-        .themes
-        .import(&user.actor.principal, &filename, &package, theme)
-        .await?;
-    Ok(ApiResponse::created(id))
+    Ok((filename, package, theme))
 }
 
 pub async fn download(

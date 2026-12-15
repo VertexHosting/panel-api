@@ -3,9 +3,10 @@ mod transport;
 mod worker;
 
 use self::transport::Transport;
-use crate::config::mail::MailConfig;
+use crate::services::encryption::EncryptionService;
+use sqlx::PgPool;
 use tokio::sync::mpsc;
-use url::Url;
+use zeroize::Zeroizing;
 
 pub use self::{error::Error, worker::MailWorker};
 
@@ -14,29 +15,24 @@ const QUEUE_CAPACITY: usize = 32;
 struct Email {
     recipient: String,
     subject: String,
-    body: String,
+    description: String,
+    path: &'static str,
+    token: Zeroizing<String>,
     verification_id: i64,
 }
 
 #[derive(Clone)]
 pub struct MailService {
     queue: mpsc::Sender<Email>,
-    frontend_url: Url,
 }
 
 impl MailService {
-    pub fn new(config: MailConfig) -> Result<(Self, MailWorker), Error> {
-        let sender = format!("{} <{}>", config.sender_name, config.sender_address);
-        let transport = Transport::new(config.api_key, sender)?;
+    pub fn new(pool: PgPool, encryption: EncryptionService) -> Result<(Self, MailWorker), Error> {
+        let transport = Transport::new(pool, encryption)?;
         let (queue, receiver) = mpsc::channel(QUEUE_CAPACITY);
 
         let worker = MailWorker::start(receiver, transport);
-        let service = Self {
-            queue,
-            frontend_url: config.frontend_url,
-        };
-
-        Ok((service, worker))
+        Ok((Self { queue }, worker))
     }
 
     pub async fn send_action(
@@ -44,21 +40,16 @@ impl MailService {
         recipient: &str,
         subject: &str,
         description: &str,
-        path: &str,
+        path: &'static str,
         token: &str,
         verification_id: i64,
     ) -> Result<(), Error> {
-        let mut link = self.frontend_url.join(path)?;
-        link.set_fragment(Some(&format!("token={token}")));
-
-        let body = format!(
-            "{description}\n\n{link}\n\nIf you didn't request this, you can ignore this email."
-        );
-
         let email = Email {
             recipient: recipient.to_owned(),
             subject: subject.to_owned(),
-            body,
+            description: description.to_owned(),
+            path,
+            token: Zeroizing::new(token.to_owned()),
             verification_id,
         };
 
@@ -74,9 +65,6 @@ impl MailService {
     pub fn for_tests() -> Self {
         let (queue, _) = mpsc::channel(QUEUE_CAPACITY);
 
-        Self {
-            queue,
-            frontend_url: Url::parse("http://localhost:3000/").unwrap(),
-        }
+        Self { queue }
     }
 }

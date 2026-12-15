@@ -1,6 +1,16 @@
-# Change appearance, panel name or registration
+# Manage panel settings and appearance
 
 A preset stores the layout, the panel name and whether new users can register. One preset is active for everyone, including visitors on the sign-in page.
+
+## Change email delivery or the frontend URL
+
+Open [Panel config](/admin/config) and find **Email and frontend**. These settings apply to every preset. Each button requires a separate permission.
+
+- **Edit sender** changes the address and optional name people see on account emails. Use a domain verified in Resend.
+- **Replace key** saves a new Resend API key. Check that the key can send from your chosen domain. The panel only shows whether a key is saved.
+- **Change URL** changes the address used for account links, including password resets. Set up the new address first, then type the host to confirm. Open the new address to continue managing the panel.
+
+If a typo locks you out, a server administrator can run `vpanel-api --set-frontend-url https://panel.example.com/` with the correct address from the API configuration directory.
 
 ## Preview a layout
 
@@ -14,11 +24,19 @@ Browse other pages to try the layout. The preview stays in this tab. Choose **Ex
 
 To publish the preview, return to **Panel config**, choose **Use in active preset**, review the settings and choose **Save and apply**. You need permission to edit and activate presets.
 
+## Make a theme
+
+1. Choose [Open theme editor](/admin/config/editor) in **Panel config → Themes**. Start with a new package or choose **Open file** for a local `.vpt`. The pencil next to a saved theme opens it in the same editor.
+2. Set the name, filename, version, author and base layout under **Package**. Use **Colors** to pick overrides. You can edit the full stylesheet under **theme.css**.
+3. Add images or fonts in **Assets**. Copy a file’s CSS URL and paste it into a declaration, for example `background-image: url("assets/paper.png")`. A separate PNG thumbnail appears in the library.
+4. Choose **Validate** to check the package, then **Preview** to try it in the editor. Press Escape to return. **Download** gives you the finished file without saving anything to the library.
+5. **Save to library** adds the theme without changing the live panel. When editing a stored theme, **Save as copy** keeps the original. If no preset uses the original and you have permission to replace it, the arrow next to Save offers **Replace original**. Type the original filename to confirm.
+
 ## Import a theme
 
 A theme is a `.vpt` package with a stylesheet and optional images or fonts. It extends one of the three layouts. Only use packages you trust. CSS can change or hide controls across the panel, including the sign-in page.
 
-1. In [Panel config](/admin/config), find **Themes**. Download **Example package** to try Aurora, or choose **Import theme** and select your own file up to 10 MB.
+1. In [Panel config](/admin/config), find **Themes**. Download **Aurora** or **Ichigo** under **Examples** to try a sample. Choose **Import theme** and select the sample or your own file up to 10 MB.
 2. Choose **Preview**. You can visit other pages in this tab. Press Escape or reload to leave the preview.
 3. Choose **Use theme**, check the active preset and select **Save and apply**. To keep it for later, choose the theme in an inactive preset instead.
 

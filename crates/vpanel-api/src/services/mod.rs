@@ -8,6 +8,7 @@ pub mod health;
 pub mod ids;
 pub mod inventory;
 pub mod panel_config;
+pub mod panel_settings;
 pub mod profile;
 pub mod rate_limits;
 pub mod roles;
@@ -30,6 +31,7 @@ use sqlx::PgPool;
 pub struct Services {
     pub blueprints: blueprints::BlueprintService,
     pub panel_config: panel_config::PanelConfigService,
+    pub panel_settings: panel_settings::SettingsService,
     pub themes: themes::ThemeService,
     pub workspaces: workspaces::WorkspaceService,
     pub users: users::UserService,
@@ -69,6 +71,10 @@ impl Services {
         Self {
             blueprints: blueprints::BlueprintService::new(inventory.clone()),
             panel_config: panel_config::PanelConfigService::new(inventory.clone()),
+            panel_settings: panel_settings::SettingsService::new(
+                inventory.clone(),
+                encryption.clone(),
+            ),
             themes: themes::ThemeService::new(inventory.clone()),
             users: users::UserService::new(pool.clone(), ids, access.clone(), auth.clone()),
             vnode_locations: LocationService::new(inventory.clone()),

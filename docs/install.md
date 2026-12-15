@@ -32,7 +32,7 @@ independently. Use a matching release pair for long-lived deployments.
    existing installation, use `--config` with its original encryption keys.
 3. Enter a Resend API key and verified sender address. The installer generates
    a random encryption key for a new panel. Back up `/etc/vpanel/.env` securely
-   along with your database. Losing the keys prevents access to stored vNode credentials.
+   along with your database. Losing the keys prevents access to stored vNode and Resend credentials.
 4. Confirm installation. The API applies migrations automatically. The installer
    checks API readiness and the frontend login page on loopback.
 
@@ -46,6 +46,24 @@ Register and verify your account, then grant ownership on the host as root.
 cd /etc/vpanel
 runuser -u vpanel-api -- /opt/vpanel/current/vpanel-api --bootstrap-owner you@example.com
 ```
+
+## Changing the frontend address or sender
+
+On the first start after installing or upgrading, the API copies the frontend URL,
+sender and Resend key into PostgreSQL once. After every replica has upgraded,
+you can remove these four seed variables from the environment. Keep the same
+encryption keyring on every API host.
+
+Use **Administration → Panel config → Email and frontend** to make changes.
+Set up DNS, TLS and the proxy before switching origins. If you enter the wrong
+address, run this on one API host as root with the correct URL.
+
+```sh
+cd /etc/vpanel
+runuser -u vpanel-api -- /opt/vpanel/current/vpanel-api --set-frontend-url https://panel.example.com/
+```
+
+The command updates the shared database immediately. Reopen the panel at the corrected address.
 
 ## Upgrades and unattended setup
 

@@ -1,7 +1,7 @@
-use crate::response::ApiError;
+use crate::{response::ApiError, state::AppState};
 use axum::{
-    extract::Request,
-    http::{HeaderValue, Method, header},
+    extract::{Request, State},
+    http::{HeaderValue, Method, header, request::Parts},
     middleware::Next,
     response::{IntoResponse, Response},
 };
@@ -11,7 +11,33 @@ pub struct CookiePolicy {
     pub secure: bool,
 }
 
-pub async fn protect(mut request: Request, next: Next, origin: HeaderValue) -> Response {
+#[derive(Clone)]
+struct TrustedOrigin;
+
+pub(super) fn allow_origin(_: &HeaderValue, parts: &Parts) -> bool {
+    parts.extensions.get::<TrustedOrigin>().is_some()
+}
+
+pub async fn protect(State(state): State<AppState>, mut request: Request, next: Next) -> Response {
+    // CORS, browser writes and WebSocket upgrades must agree even during a URL change.
+    let mut trusted = false;
+    let mut secure = true;
+    if let Some(origin) = request.headers().get(header::ORIGIN) {
+        let Ok(expected) = state.services.panel_settings.origin().await else {
+            return ApiError::Unavailable.into_response();
+        };
+        if origin == expected.as_str()
+            && request.headers().get_all(header::ORIGIN).iter().count() == 1
+        {
+            request.extensions_mut().insert(TrustedOrigin);
+            trusted = true;
+            secure = !matches!(
+                expected.as_str(),
+                "http://localhost:3000" | "http://127.0.0.1:3000"
+            );
+        }
+    }
+
     let browser = request.headers().contains_key("x-vpanel-client");
     let cookie = request
         .headers()
@@ -26,21 +52,17 @@ pub async fn protect(mut request: Request, next: Next, origin: HeaderValue) -> R
             *request.method(),
             Method::GET | Method::HEAD | Method::OPTIONS
         )
-        && (!browser || request.headers().get(header::ORIGIN) != Some(&origin))
+        && (!browser || !trusted)
     {
         return ApiError::Forbidden("Browser request origin was rejected").into_response();
     }
     // WebSocket handshakes use GET and cannot set the browser client header.
     if request.headers().contains_key(header::UPGRADE)
         && (cookie || request.headers().contains_key(header::ORIGIN))
-        && request.headers().get(header::ORIGIN) != Some(&origin)
+        && !trusted
     {
         return ApiError::Forbidden("WebSocket origin was rejected").into_response();
     }
-    let secure = !matches!(
-        origin.to_str().ok(),
-        Some("http://localhost:3000") | Some("http://127.0.0.1:3000")
-    );
     request.extensions_mut().insert(CookiePolicy { secure });
     let clear = cookie
         && matches!(

@@ -28,6 +28,10 @@ impl ThemeService {
             .ok_or(Error::NotFound("Theme not found"))
     }
 
+    pub async fn in_use(&self, id: i64) -> Result<bool, Error> {
+        Ok(themes::in_use(self.inventory.pool(), id).await?)
+    }
+
     pub async fn stylesheet(&self, id: i64) -> Result<String, Error> {
         themes::stylesheet(self.inventory.pool(), id)
             .await?
@@ -76,6 +80,37 @@ impl ThemeService {
         }).await?;
         tx.commit().await?;
         Ok(id.to_string())
+    }
+
+    pub async fn replace(
+        &self,
+        user: &Principal,
+        id: i64,
+        expected: &str,
+        filename: &str,
+        package: &[u8],
+        theme: &Theme,
+    ) -> Result<(), Error> {
+        let (mut tx, actor) = self.inventory.begin(user, Permission::ThemesUpdate).await?;
+        actor.require(Permission::PanelConfigView)?;
+        actor.require(Permission::ThemesView)?;
+        actor.require(Permission::ThemesImport)?;
+        actor.require(Permission::ThemesExport)?;
+
+        if !themes::replace(&mut tx, id, expected, filename, package, theme).await? {
+            return Err(Error::Conflict(
+                "The theme changed or is in use. Reopen it or save a copy.",
+            ));
+        }
+        self.inventory.record(&mut tx, Change {
+            actor_id: user.user_id,
+            resource: "theme",
+            resource_id: id,
+            action: "theme.replaced",
+            details: json!({"previous_sha256": expected, "name": theme.manifest.name, "version": theme.manifest.version}),
+        }).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     pub async fn delete(&self, user: &Principal, id: i64) -> Result<(), Error> {
