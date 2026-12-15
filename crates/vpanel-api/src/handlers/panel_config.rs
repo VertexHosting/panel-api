@@ -1,0 +1,78 @@
+use crate::{
+    db::panel_config::{Preset, PublicConfig},
+    extractors::{json::Json, path::SnowflakePath, permissions::Require},
+    permissions::Permission,
+    response::{ApiError, ApiResponse},
+    services::panel_config::{Action, Input},
+    state::AppState,
+};
+use axum::extract::State;
+
+type Viewer = Require<{ Permission::PanelConfigView as u16 }>;
+
+pub async fn current(State(state): State<AppState>) -> Result<ApiResponse<PublicConfig>, ApiError> {
+    Ok(ApiResponse::ok(
+        state.services.panel_config.current().await?,
+    ))
+}
+
+pub async fn list(
+    State(state): State<AppState>,
+    _: Viewer,
+) -> Result<ApiResponse<Vec<Preset>>, ApiError> {
+    Ok(ApiResponse::ok(state.services.panel_config.list().await?))
+}
+
+pub async fn create(
+    State(state): State<AppState>,
+    user: Viewer,
+    Json(input): Json<Input>,
+) -> Result<ApiResponse<String>, ApiError> {
+    Ok(ApiResponse::created(
+        state
+            .services
+            .panel_config
+            .create(&user.actor.principal, input)
+            .await?,
+    ))
+}
+
+pub async fn update(
+    State(state): State<AppState>,
+    user: Viewer,
+    SnowflakePath(id): SnowflakePath,
+    Json(input): Json<Input>,
+) -> Result<ApiResponse<()>, ApiError> {
+    state
+        .services
+        .panel_config
+        .change(&user.actor.principal, id, Action::Update(input))
+        .await?;
+    Ok(ApiResponse::ok(()))
+}
+
+pub async fn activate(
+    State(state): State<AppState>,
+    user: Viewer,
+    SnowflakePath(id): SnowflakePath,
+) -> Result<ApiResponse<()>, ApiError> {
+    state
+        .services
+        .panel_config
+        .change(&user.actor.principal, id, Action::Activate)
+        .await?;
+    Ok(ApiResponse::ok(()))
+}
+
+pub async fn delete(
+    State(state): State<AppState>,
+    user: Viewer,
+    SnowflakePath(id): SnowflakePath,
+) -> Result<ApiResponse<()>, ApiError> {
+    state
+        .services
+        .panel_config
+        .change(&user.actor.principal, id, Action::Delete)
+        .await?;
+    Ok(ApiResponse::ok(()))
+}

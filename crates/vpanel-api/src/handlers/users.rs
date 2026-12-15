@@ -1,0 +1,233 @@
+use crate::{
+    db::auth::{admin::Account, users::DirectoryUser},
+    extractors::{json::Json, path::SnowflakePath},
+    extractors::{
+        pagination::Pagination,
+        permissions::{Member, Require},
+    },
+    permissions::Permission,
+    response::{ApiError, ApiResponse},
+    services::users::{Create, Details, MailResult, Update},
+    state::AppState,
+};
+use axum::extract::{Query, State};
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize)]
+pub struct Output<T> {
+    users: Vec<T>,
+    next_cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lookup {
+    q: String,
+    limit: Option<i64>,
+}
+
+type Viewer = Require<{ Permission::UsersView as u16 }>;
+type Session = super::sessions::Output;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Search {
+    q: Option<String>,
+    limit: Option<i64>,
+    before: Option<String>,
+}
+
+pub async fn list(
+    State(state): State<AppState>,
+    _access: Require<{ Permission::UsersView as u16 }>,
+    input: Result<Query<Search>, axum::extract::rejection::QueryRejection>,
+) -> Result<ApiResponse<Output<Account>>, ApiError> {
+    let Query(input) = input.map_err(|_| ApiError::BadRequest("Invalid user search"))?;
+    let pagination = Pagination::new(input.before.as_deref(), input.limit)?;
+    let search = input.q.as_deref().unwrap_or("").trim();
+    if search.chars().count() > 254 {
+        return Err(ApiError::BadRequest(
+            "Search must be at most 254 characters",
+        ));
+    }
+    let mut users = state
+        .services
+        .users
+        .list(pagination.before, pagination.limit + 1, search)
+        .await?;
+    let more = users.len() as i64 > pagination.limit;
+    users.truncate(pagination.limit as usize);
+    let next_cursor = if more {
+        users.last().map(|user| user.id.to_string())
+    } else {
+        None
+    };
+    Ok(ApiResponse::ok(Output { users, next_cursor }))
+}
+
+pub async fn lookup(
+    State(state): State<AppState>,
+    Member(actor): Member,
+    input: Result<Query<Lookup>, axum::extract::rejection::QueryRejection>,
+) -> Result<ApiResponse<Output<DirectoryUser>>, ApiError> {
+    if actor.require(Permission::RolesAssign).is_err() {
+        actor.require(Permission::InstancesView)?;
+        actor.require(Permission::InstancesAssign)?;
+    }
+    let Query(input) = input.map_err(|_| ApiError::BadRequest("Invalid user lookup query"))?;
+    let query = input.q.trim();
+    if !(2..=254).contains(&query.chars().count()) {
+        return Err(ApiError::BadRequest(
+            "Search must contain between 2 and 254 characters",
+        ));
+    }
+    let limit = input.limit.unwrap_or(10);
+    if !(1..=20).contains(&limit) {
+        return Err(ApiError::BadRequest("limit must be between 1 and 20"));
+    }
+    let users = state.services.users.lookup(query, limit).await?;
+    Ok(ApiResponse::ok(Output {
+        users,
+        next_cursor: None,
+    }))
+}
+
+pub async fn get(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    SnowflakePath(id): SnowflakePath,
+) -> Result<ApiResponse<Details>, ApiError> {
+    Ok(ApiResponse::ok(
+        state.services.users.get(&viewer.actor, id).await?,
+    ))
+}
+
+pub async fn create(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    Json(input): Json<Create>,
+) -> Result<ApiResponse<MailResult>, ApiError> {
+    viewer.actor.require(Permission::UsersCreate)?;
+    Ok(ApiResponse::created(
+        state
+            .services
+            .users
+            .create(&viewer.actor.principal, input)
+            .await?,
+    ))
+}
+
+pub async fn update(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    SnowflakePath(id): SnowflakePath,
+    Json(input): Json<Update>,
+) -> Result<ApiResponse<MailResult>, ApiError> {
+    Ok(ApiResponse::ok(
+        state
+            .services
+            .users
+            .update(&viewer.actor.principal, id, input)
+            .await?,
+    ))
+}
+
+pub async fn send_link(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    SnowflakePath(id): SnowflakePath,
+) -> Result<ApiResponse<MailResult>, ApiError> {
+    viewer.actor.require(Permission::UsersSendReset)?;
+    Ok(ApiResponse::ok(
+        state
+            .services
+            .users
+            .send_link(&viewer.actor.principal, id)
+            .await?,
+    ))
+}
+
+pub async fn enable(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    SnowflakePath(id): SnowflakePath,
+) -> Result<ApiResponse<()>, ApiError> {
+    state
+        .services
+        .users
+        .set_disabled(&viewer.actor.principal, id, false)
+        .await?;
+    Ok(ApiResponse::ok(()))
+}
+
+pub async fn disable(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    SnowflakePath(id): SnowflakePath,
+) -> Result<ApiResponse<()>, ApiError> {
+    state
+        .services
+        .users
+        .set_disabled(&viewer.actor.principal, id, true)
+        .await?;
+    Ok(ApiResponse::ok(()))
+}
+
+pub async fn delete(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    SnowflakePath(id): SnowflakePath,
+) -> Result<ApiResponse<()>, ApiError> {
+    state
+        .services
+        .users
+        .delete(&viewer.actor.principal, id)
+        .await?;
+    Ok(ApiResponse::ok(()))
+}
+
+pub async fn sessions(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    SnowflakePath(id): SnowflakePath,
+) -> Result<ApiResponse<Vec<Session>>, ApiError> {
+    let principal = &viewer.actor.principal;
+    let sessions = state.services.users.sessions(principal, id).await?;
+    Ok(ApiResponse::ok(
+        sessions
+            .into_iter()
+            .map(|session| Session::new(session, principal.session_id))
+            .collect(),
+    ))
+}
+
+pub async fn revoke_all(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    SnowflakePath(id): SnowflakePath,
+) -> Result<ApiResponse<()>, ApiError> {
+    state
+        .services
+        .users
+        .revoke(&viewer.actor.principal, id, None)
+        .await?;
+    Ok(ApiResponse::ok(()))
+}
+
+pub async fn revoke(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    path: Result<axum::extract::Path<(i64, i64)>, axum::extract::rejection::PathRejection>,
+) -> Result<ApiResponse<()>, ApiError> {
+    let axum::extract::Path((id, session)) =
+        path.map_err(|_| ApiError::BadRequest("Invalid account or session ID"))?;
+    if id <= 0 || session <= 0 {
+        return Err(ApiError::BadRequest("Invalid account or session ID"));
+    }
+    state
+        .services
+        .users
+        .revoke(&viewer.actor.principal, id, Some(session))
+        .await?;
+    Ok(ApiResponse::ok(()))
+}

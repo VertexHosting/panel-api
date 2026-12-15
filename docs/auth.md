@@ -1,0 +1,196 @@
+# Authentication
+
+All routes use `/v1` and the standard `{ code, status, data }` envelope.
+Errors put their public message in `data.message`. IDs are decimal strings in JSON.
+Send JSON with `Content-Type: application/json`; request bodies are limited to 16 KiB.
+Unknown JSON fields are rejected.
+
+## Configuration
+
+```dotenv
+FRONTEND_URL=http://localhost:3000/
+RESEND_API_KEY=
+EMAIL_FROM_ADDRESS=
+EMAIL_FROM_NAME=Vertex
+```
+
+The sender must be permitted by your Resend account. HTTPS is required for the
+frontend URL except on localhost. CORS allows the configured frontend origin,
+Authorization and Content-Type headers, and the methods used by these routes.
+The API sends mail through Resend's HTTPS API; SMTP configuration is not used.
+
+## Public routes
+
+| Method | Route | JSON body | Behavior |
+| --- | --- | --- | --- |
+| POST | `/auth/setup` | `token`, `password` | Verifies the invited address and sets the first password |
+| POST | `/auth/register` | `username`, `name`, `email`, `password`, optional `accepted_tos_version` | Creates an unverified account and queues email; returns 202 |
+| POST | `/auth/login` | `email`, `password` | Requires verified email; returns a bearer token, session ID and expiry |
+| POST | `/auth/verify-email` | `token` | Consumes an email verification token |
+| POST | `/auth/resend-verification` | `email` | Replaces the pending verification token; returns generic 202 |
+| POST | `/auth/forgot-password` | `email` | Issues a reset token for eligible verified accounts; returns generic 202 |
+| POST | `/auth/reset-password` | `token`, `password` | Sets a new password and revokes all sessions and action tokens |
+| POST | `/auth/verify-email-change` | `token` | Confirms a pending email change and revokes all sessions and action tokens |
+
+Closed registration returns 403. [Admin creation](permissions.md#user-administration) remains available.
+Open registration returns the same generic response for an existing email. Username
+conflicts return 409. Recovery responses do not disclose whether an account is
+missing, disabled, deleted or ineligible. Incorrect credentials return 401;
+correct credentials for an unverified account return 403.
+
+Usernames contain 2–100 ASCII letters, numbers, dots, underscores or hyphens.
+Names contain 3–200 characters. Passwords contain at least 15 characters and at
+most 1024 bytes; spaces and Unicode are allowed. Passwords are never trimmed.
+Emails and usernames are unique case-insensitively. Emails are trimmed and
+normalized to lowercase. Supplying `accepted_tos_version` records explicit
+acceptance of that version at registration; the API does not invent a version.
+
+A successful login returns:
+
+```json
+{
+  "code": "(๑>◡<๑)",
+  "status": 200,
+  "data": {
+    "token": "vps_<64 random hexadecimal characters>",
+    "token_type": "Bearer",
+    "session_id": "<snowflake ID>",
+    "expires_at": "<RFC 3339 timestamp>"
+  }
+}
+```
+
+The raw token is returned once. Send it as `Authorization: Bearer <token>`.
+Tokens are opaque, not JWTs. Browser clients should keep bearer tokens in memory
+and avoid exposing them to third-party scripts. API responses use `Cache-Control:
+no-store`; passwords and tokens are never put in request paths or application logs.
+
+## Email links
+
+The frontend needs pages at these paths relative to `FRONTEND_URL`:
+
+- `auth/setup#token=...`
+- `auth/verify-email#token=...`
+- `auth/reset-password#token=...`
+- `auth/verify-email-change#token=...`
+
+Read the token from the URL fragment, remove it from browser history, and POST it
+to the corresponding API route. The API does not consume tokens on GET requests,
+so email scanners cannot consume a link merely by visiting it. A fragment keeps
+the token out of ordinary frontend HTTP access logs and referrers.
+
+An email-only invitation uses the verification slot for an unverified account
+with no password. Only setup can consume it. Resending verification for that
+account issues a replacement setup link. Setup and verification links expire
+after 24 hours, reset links after 30 minutes and
+email-change links after one hour. Reissuing a token invalidates its predecessor
+for that user and purpose. Consumption is atomic and single-use; a token cannot
+be used for another purpose. Reset tokens do not verify an unverified account.
+
+The email worker has a bounded in-memory queue, retries transient failures up to
+three attempts using the same Resend idempotency key, and drains on graceful
+shutdown for up to 45 seconds. A crash or a full queue can lose an unsent email;
+requesting a resend/recovery email creates a new token. Raw action tokens are
+never stored in PostgreSQL, including in an email outbox.
+
+## Profile and sessions
+
+These routes require the bearer header:
+
+| Method | Route | JSON body | Behavior |
+| --- | --- | --- | --- |
+| GET | `/me` | — | Returns the current profile, without password hashes or token hashes |
+| PATCH | `/me` | Optional `username`, `name`; at least one | Updates basic profile fields |
+| PUT | `/me/password` | `current_password`, `new_password` | Changes password and revokes all sessions and action tokens |
+| POST | `/me/email` | `email`, `current_password` | Sends confirmation to the new address; the current email stays unchanged until confirmation |
+| DELETE | `/me` | `current_password` | Soft-deletes the account and revokes all sessions and action tokens |
+| GET | `/me/sessions` | — | Lists active sessions with IDs, timestamps, IP, user agent and `current` flag |
+| DELETE | `/me/sessions/{id}` | — | Revokes one owned session, including the current session |
+| DELETE | `/me/sessions` | — | Revokes every session, including the current session |
+| POST | `/auth/logout` | — | Revokes the current session |
+
+Changing a password, resetting a password or confirming an email change requires
+logging in again. Session IDs are management handles, never authentication tokens.
+Sessions last seven days without sliding renewal. Last-used timestamps are sampled
+at most once per minute. Login prunes expired sessions and retains at most 20 active
+sessions, favoring recently used sessions. Every authenticated request checks the
+session and current account status in PostgreSQL; disabled/deleted/unverified
+accounts cannot continue using existing sessions.
+
+Soft-deleted accounts retain their email and username reservations. Account
+recovery and retention policies are not implemented.
+
+## Limits and request metadata
+
+Rate limits are backed by PostgreSQL and shared across API processes:
+
+| Operation | Limit |
+| --- | --- |
+| Registration | 5 per IP per hour |
+| Login | 30 per IP and 10 per email per 15 minutes |
+| Resend / forgot password | 10 per IP per route and 3 per email per purpose per 15 minutes |
+| Email confirmation | 30 per IP per route per 15 minutes |
+| Reset password | 10 per IP per 15 minutes |
+| Email-change request | 3 per account per 15 minutes |
+| Password change / account deletion | 10 per account per 15 minutes, shared |
+| Basic profile edits | 30 per account per minute |
+
+Expired rate-limit keys are cleaned in bounded batches. Four password workers
+bound Argon2's concurrent resource usage; hashing runs outside Tokio's I/O workers.
+Responses use 429 when a rate limit or password-worker limit is reached.
+
+IP addresses come from the TCP peer. Forwarded-IP headers are deliberately ignored;
+behind a reverse proxy, IP limits and session IPs reflect the proxy until trusted
+proxy handling is explicitly configured. The user agent is untrusted display metadata.
+
+## Storage and future authentication methods
+
+Passwords use Argon2id v19 with unique random salts (PHC encoding). Session and
+verification tokens contain 32 cryptographically random bytes; PostgreSQL stores
+only their SHA-256 digests. Account mutations lock the user before changing
+credentials, sessions or verification tokens to serialize concurrent operations.
+
+`verification_tokens.purpose` currently supports `verify_email`, `reset_password`
+and `change_email`. Session and verification rows use snowflake primary keys.
+Password hashes are nullable to leave room for future passwordless accounts;
+registration still requires a password and password login rejects accounts without
+one. Password verification, action tokens, session issuance and HTTP transport
+are separated so additional authentication methods can be introduced later.
+
+2FA, passkeys and OAuth2 are not implemented. Current profile and session routes
+use the role/bitfield permission system described in [permissions.md](permissions.md).
+Default grants preserve normal self-service behavior. Current-session logout
+and public recovery remain available without permission grants.
+
+## HTTPie example
+
+```sh
+http POST :22016/v1/auth/register \
+  username=adrian name=Adrian email=you@example.com \
+  password='a long unique password here'
+
+# Read the token from the verification email
+http POST :22016/v1/auth/verify-email token='<verification token>'
+
+http POST :22016/v1/auth/login \
+  email=you@example.com password='a long unique password here'
+
+http GET :22016/v1/me 'Authorization:Bearer <session token>'
+http GET :22016/v1/me/sessions 'Authorization:Bearer <session token>'
+http DELETE :22016/v1/me/sessions/<session-id> 'Authorization:Bearer <session token>'
+```
+
+### Browser sessions
+
+The panel sends `X-VPanel-Client: web` and fetch credentials `include`.
+Login then sets a host-only `vpanel_session` cookie with HttpOnly, SameSite=Lax,
+Path=/ and a Max-Age matching the session expiry. The browser response omits the
+raw token. Existing bearer clients retain their JSON token flow.
+
+Cookie-authenticated mutations and browser login require the custom header and
+an Origin exactly matching the configured FRONTEND_URL origin. Credentialed CORS
+allows only that origin. Secure is enabled except for the explicit local frontend
+origins http://localhost:3000 and http://127.0.0.1:3000. Production must use HTTPS
+and deploy the frontend/API on the same site for SameSite=Lax cookies.
+Logout, account deletion, password changes and all-session revocation clear the
+cookie on success. Individually revoked sessions are rejected by the database.

@@ -1,0 +1,351 @@
+# Roles and permissions
+
+This is platform-wide access control. There is no tenant/project/resource-override
+model yet. Permission grants combine across roles using bitwise OR, and API values
+are decimal strings, following the general model described in
+[Discord's permission reference](https://docs.discord.com/developers/topics/permissions).
+The hierarchy direction is deliberately different: **position 0 is highest**.
+
+## Bootstrap and ownership
+
+1. Apply migrations with `./dbox up`.
+2. Start the API, register an account and verify its email.
+3. Run this explicit local command:
+
+```sh
+cargo run -p vpanel-api -- --bootstrap-owner owner@example.com
+```
+
+This command requires an existing verified, active account. The first signup gets
+no administrative access. Bootstrap can run while the API is serving requests and
+is idempotent. Running it for another verified account deliberately adds another
+Owner. Standard application configuration in `.env` is required for these commands.
+
+To transfer one owner's membership to another existing verified, active account:
+
+```sh
+cargo run -p vpanel-api -- --transfer-owner old-owner@example.com new-owner@example.com
+```
+
+The target receives ownership before the source loses it, in the same transaction.
+Other owners are unaffected. A disabled/deleted source can be transferred by the
+trusted local operator; the destination must be active. Neither command is exposed
+through HTTP. Existing sessions see the changed permissions on their next request.
+
+## System roles and positions
+
+Startup initializes two roles exactly once, using snowflake IDs:
+
+- `Owner`: position 0, fixed `Administrator` grant. Cannot be edited, moved,
+  assigned, removed or deleted through the HTTP API.
+- `@everyone`: implicit for every account, always last. It provides normal profile,
+  own-session and permission-catalog capabilities. It cannot be explicitly assigned,
+  removed, renamed, moved or deleted. Only owners can edit its permission grants;
+  it can never receive `Administrator`.
+
+Custom roles fit between these roles. Their positions are always contiguous:
+`0, 1, 2, …, n-1`. Insertions shift the suffix, moves shift the intervening range,
+and deletions close the gap. A PostgreSQL transaction lock serializes hierarchy
+and membership changes across API processes. Deferred uniqueness and a deferred
+constraint trigger independently reject duplicate positions, gaps, or misplaced
+system roles at commit. A failed operation rolls back completely.
+
+The role limit is 1000, including the two system roles. Role IDs are identities;
+names are display metadata and may be duplicated. A custom role named Owner does
+not become the protected system role.
+
+Owner accounts cannot be deleted through profile management. Transfer ownership
+locally first. This prevents accidental deletion of the last owner through the API.
+
+## Permission semantics
+
+`permissions` is a nonnegative canonical decimal **string**, never a JSON number.
+The server uses arbitrary-width integers and stores exact integers in PostgreSQL
+`NUMERIC`. The input bound is 4096 bits; values are not limited to 32 or 64 bits.
+Unknown flags, signs, fractional values, exponents and leading-zero encodings are
+rejected on role writes. Bit numbers are stable and append-only; do not recycle
+bits when a capability is retired.
+
+Effective grants are the OR of `@everyone` and every explicitly assigned role.
+There are no implicit grants from position and no per-role deny flags. A zero
+bitfield grants nothing additional; it cannot cancel another role's grants.
+
+`Administrator` expands to every known permission, including future known flags,
+but **does not bypass hierarchy or protected-system-role rules**. An administrator
+whose highest role is at position 5 cannot modify a role at positions 0–5.
+
+Mutations require all relevant conditions:
+
+- The operation's fine-grained permission flag.
+- A target custom role strictly below the actor's highest role.
+- Other accounts must be below the actor in the hierarchy. Actors can change
+  their own assignments only for roles below their highest role.
+- All permissions in a role being managed must be among the actor's effective grants.
+  New grants must also be a subset of those grants.
+- A move or insertion destination must stay below the actor and above @everyone.
+
+Administrative writes re-read the session, grants and hierarchy after obtaining
+the transaction lock. Decisions do not trust a cached HTTP permission snapshot.
+Session tokens contain no permission claims, and there is no cross-request role
+cache. Permission changes and revocations apply to existing sessions immediately
+on subsequent requests.
+
+Authentication, registration, verification, recovery and current-session logout
+remain available independently of role grants. Authenticated users can always
+inspect their own roles/effective permissions, even if an owner removes all
+@everyone grants. Recovery still validates tokens, account status and email
+verification; it is not an administrative bypass.
+
+## Admin panel access
+
+`admin.access` (bit 146) opens Administration and is required alongside the
+permissions for each administrative action. Owner and Administrator include it.
+Existing custom roles need an explicit grant, which can come from another role.
+For example, a member with `roles.view` alone cannot open Roles or call `GET /roles`.
+
+The gate covers `/panel-config/presets`, `/roles`, `/users`, `/access/audit-log`, `/vnodes`, `/vnode-locations`,
+`/instances` (including consoles), `/blueprints` and `/workspaces/lookup`.
+The permission catalog, personal routes and customer workspace routes keep
+their own access rules.
+
+## API
+
+Every route below is under `/v1` and requires a bearer session. Responses use the
+standard kaomoji envelope. All IDs and permission bitfields are JSON strings.
+
+| Method | Route | Required permission |
+| --- | --- | --- |
+| GET | `/permissions` | `permissions.view_catalog` |
+| GET | `/me/permissions` | Authenticated account |
+| GET | `/me/roles` | Authenticated account |
+| GET | `/roles` | `roles.view` |
+| POST | `/roles` | `roles.create` |
+| GET | `/roles/{id}` | `roles.view` |
+| PATCH | `/roles/{id}` | `roles.update` for metadata, `roles.update_permissions` for grants; both if both change |
+| DELETE | `/roles/{id}` | `roles.delete` |
+| PATCH | `/roles/{id}/position` | `roles.reorder` |
+| GET | `/roles/{id}/members` | `roles.view_members` |
+| GET | `/users/{user_id}/roles` | `members.view_roles` |
+| GET | `/users/{user_id}/permissions` | `members.view_permissions` |
+| PUT | `/users/{user_id}/roles/{role_id}` | `roles.assign` |
+| DELETE | `/users/{user_id}/roles/{role_id}` | `roles.revoke` |
+| GET | `/access/audit-log` | `audit_log.view` |
+
+Create returns 201. Assign/revoke are idempotent. Deleting a custom role also
+removes its explicit assignments. Hierarchy and grant-subset checks still apply
+to idempotent assignment requests.
+
+### Create a role
+
+```json
+{
+  "name": "Node Reader",
+  "description": "Read-only node inventory",
+  "color_hex": "7C3AED",
+  "permissions": "89202980794122492567351798910208075198627840",
+  "position": 1
+}
+```
+
+`permissions` defaults to `"0"`; `position` defaults to immediately above @everyone.
+Description and color are optional. Names contain 1–100 characters, descriptions
+1–5000, and colors exactly six hexadecimal characters without `#`.
+
+### Edit or move a role
+
+```json
+{
+  "name": "Updated role",
+  "description": null,
+  "color_hex": null,
+  "permissions": "89202980794122492566142873090593446023987200"
+}
+```
+
+Missing fields are unchanged. Explicit null clears optional description/color.
+Use the position route to move a role:
+
+```json
+{ "position": 2 }
+```
+
+Position and system kind cannot be changed through the metadata endpoint. The
+caller never submits a complete reordered list or fills in gaps manually.
+
+### Read effective permissions
+
+`GET /me/permissions` returns:
+
+```json
+{
+  "user_id": "<snowflake>",
+  "granted_permissions": "66902235595591869424607154817945084517943294",
+  "effective_permissions": "66902235595591869424607154817945084517943294",
+  "highest_position": 1,
+  "is_owner": false,
+  "roles": [
+    {
+      "id": "<everyone-role-snowflake>",
+      "kind": "everyone",
+      "position": 1,
+      "permissions": "66902235595591869424607154817945084517943294"
+    }
+  ]
+}
+```
+
+The example is the `data` portion for a new installation with only the two system
+roles. @everyone's position changes as custom roles are inserted. Frontends should
+parse strings with `BigInt`, not `Number`, and check flags with bitwise operations:
+
+```js
+const effective = BigInt(data.effective_permissions)
+const required = (1n << 146n) | (1n << 80n)
+const mayViewNodes = (effective & required) === required
+```
+
+### Pagination and auditing
+
+Role-member lists and audit lists use optional `before=<snowflake>` and `limit=1..100`
+(default 50). Responses contain `members` or `events`, plus `next_cursor` when more
+results remain. The @everyone member list represents its implicit memberships.
+
+Role creation, metadata/grant edits, movement, deletion, membership assignment,
+revocation, local ownership changes and inventory configuration changes are audited in the same transaction as the
+change. Failed requests and idempotent no-ops do not create change events. This is
+an administrative audit log; it does not claim to audit every profile/auth action.
+No HTTP route edits or deletes audit records.
+
+## Existing route checks
+
+The default role initially grants the self-service permissions below. Removing
+one enforces the restriction immediately:
+
+| Route / field | Permission |
+| --- | --- |
+| GET `/me` | `profile.view` |
+| PATCH `/me`, `name` | `profile.update_name` |
+| PATCH `/me`, `username` | `profile.update_username` |
+| POST `/me/email` | `profile.change_email` |
+| PUT `/me/password` | `profile.change_password` |
+| DELETE `/me` | `profile.delete`, with owner protection |
+| GET `/me/sessions` | `sessions.view_own` |
+| DELETE `/me/sessions/{id}` | `sessions.revoke_own` |
+| DELETE `/me/sessions` | `sessions.revoke_all_own` |
+
+A profile patch containing two fields requires both flags and never partially
+applies one field. Current-session POST `/auth/logout` remains usable without a
+permission grant.
+
+## Catalog and future features
+
+`GET /permissions` returns each permission's `name`, `bit`, decimal-string `value`,
+description, default-grant status and `available` status. The source of truth is
+`src/permissions/catalog.rs`. Do not hardcode a 64-bit representation in clients.
+
+Location/vNode administration flags are implemented, including separate endpoint,
+credential-rotation and maintenance permissions. Monitoring requires `vnodes.view`
+plus `vnodes.health` (87), `vnodes.report` (88), `vnodes.guest_stats` (89) or
+`vnodes.networking` (90) for each respective view. A system report includes its
+own health reading. Network changes require both view and networking access
+plus the individual create-network (91), create-IP-pool (92), create-port-pool
+(93) or reconcile (94) permission. Each type also has separate update and delete
+flags for bridges (97–98), IP pools (99–100) and port pools (101–102). See [vnodes.md](vnodes.md).
+
+## User administration
+
+The Users page requires `admin.access` and `users.view` (40). These routes
+require both grants plus the extra permissions shown below. Paths start at `/v1`.
+
+| Method | Path | Additional grant |
+| --- | --- | --- |
+| GET | `/users?limit=25&before=…&q=…` | None |
+| GET | `/users/{user_id}` | None |
+| POST | `/users` | `users.create` (47) |
+| PATCH | `/users/{user_id}` | `users.update_profile` (41) for name and username, `users.change_email` (49) for email |
+| POST | `/users/{user_id}/disable` | `users.disable` (42) |
+| POST | `/users/{user_id}/enable` | `users.enable` (43) |
+| DELETE | `/users/{user_id}` | `users.delete` (44) |
+| POST | `/users/{user_id}/send-link` | `users.send_reset` (48) |
+| GET | `/users/{user_id}/sessions` | `sessions.view_any` (45) |
+| DELETE | `/users/{user_id}/sessions` or `/users/{user_id}/sessions/{session_id}` | `sessions.revoke_any` (46) |
+
+Search matches names, usernames and email addresses, including disabled accounts.
+Use `next_cursor` as the next request’s `before`. The separate assignment lookup
+`GET /users/lookup?q=…` requires `roles.assign` or both `instances.view` and
+`instances.assign` and excludes disabled accounts.
+
+Create with `name`, `username` and `email` to send a one-time setup link.
+Adding `password` requires the recipient to verify their address before login.
+The account starts with only the default role. The send-link route chooses setup,
+verification or password reset from the account state. The response field
+`email_queued` indicates whether the local worker accepted the message.
+It is null when no email was needed. Retry a failed enqueue with send-link.
+
+The API rechecks the hierarchy under the role lock. Account changes and session
+access require a lower target whose effective grants the actor holds. Use the
+existing member role routes for role changes, including lower roles on yourself.
+Email changes invalidate sessions and outstanding links and require fresh
+verification. Disabling also revokes all sessions and links. Re-enabling retains
+existing roles. Deletion is a soft delete that reserves the username and email,
+clears memberships and unassigns personal instances. Workspace owners need to
+resolve their ownership before deletion.
+
+## Panel config
+
+`GET /v1/panel-config` publicly returns only `panel_name`, `appearance` and
+`registration_enabled`. The API initializes a Default preset named vPanel with
+public registration enabled on first startup. Closing registration blocks
+`POST /v1/auth/register`. Admin creation, setup, verification and recovery stay
+available.
+
+All preset operations require `admin.access` and `panel_config.view` (152).
+The collection path is `/v1/panel-config/presets`. Use GET to list presets,
+POST to create an inactive one (153, `panel_config.create`) and PUT on
+`/{id}` to update (154, `panel_config.update`). Supply `name` (1–64 characters),
+`panel_name` (1–48) and a boolean `registration_enabled`. The optional
+`appearance` accepts `desktop`, `cloud` or `studio`. Omitting it defaults to
+`desktop` on creation and keeps the saved value on update. Layout previews
+in the web panel are local to the current tab.
+
+POST to `/{id}/activate` switches presets atomically. Activation and changes to
+the active preset require `panel_config.activate` (155). DELETE on `/{id}`
+requires `panel_config.delete` (156) and an inactive preset.
+
+## Code layout
+
+- `permissions/`: stable catalog, exact bitfield representation and system role kinds.
+- `services/access/`: permission evaluation and reusable hierarchy checks.
+- `services/roles/`: system initialization, role operations and membership policy.
+- `db/roles/`: role persistence, transaction lock, membership and audit queries.
+- `extractors/permissions.rs`: `Member` and `Require<{ Permission::Flag as u16 }>`.
+- `api/access.rs` and `handlers/roles/`: HTTP routes, DTOs and status mapping.
+
+Register administrative routes in `api::admin_routes` and use the appropriate
+permission extractor for each action. Mutations
+that depend on mutable role/member hierarchy must re-authorize under the shared
+access transaction lock, following `RoleService::begin_mutation`.
+
+## Instances
+
+Bits 112–138 control [instance administration](instances.md). Combining
+`instances.assign` and `instances.view` enables user and workspace lookup.
+Anyone able to reassign a guest can grant themselves guest root.
+
+## Blueprints
+
+Bits 160–165 control [the package library](instances.md#library). Reading a
+package, saving a new file, downloading the archive, using it for provisioning
+and deleting it have separate grants. Using a saved package also requires
+the same instance permissions as a direct upload.
+
+The [package editor](instances.md#package-editor) requires view and upload.
+Editing a stored copy also requires download access. Grant `blueprints.update`
+(165) to allow replacing the original under its existing ID.
+
+## Workspaces
+
+The default role includes `workspaces.create` (144) and `workspaces.join` (145).
+These control creation and invitation acceptance. Existing membership and
+[workspace permissions](workspaces.md) are scoped to each workspace separately.
+Granting a member guest access never changes their platform role.

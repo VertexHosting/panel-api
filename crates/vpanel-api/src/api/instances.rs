@@ -1,0 +1,56 @@
+use crate::{
+    handlers::{blueprints, instances as h},
+    services::vnodes::instances::Scope,
+    state::AppState,
+};
+use axum::{
+    Extension, Router,
+    extract::DefaultBodyLimit,
+    routing::{get, post, put},
+};
+
+fn inventory(scope: Scope) -> Router<AppState> {
+    Router::new()
+        .route("/", get(h::list))
+        .route("/{id}", get(h::get).put(h::assign).delete(h::request))
+        .route("/{id}/primary-application", put(h::primary_application))
+        .route(
+            "/{id}/{*path}",
+            get(h::request)
+                .post(h::request)
+                .put(h::request)
+                .patch(h::request)
+                .delete(h::request),
+        )
+        .layer(Extension(scope))
+}
+
+pub(super) fn routes() -> Router<AppState> {
+    Router::new().nest("/me/instances", inventory(Scope::Workspace))
+}
+
+pub(super) fn admin_routes() -> Router<AppState> {
+    Router::new()
+        .nest("/instances", inventory(Scope::Admin))
+        .route("/instances/{id}/allocation-name", put(h::rename_allocation))
+        .route(
+            "/blueprints",
+            get(blueprints::list).post(blueprints::upload),
+        )
+        .route(
+            "/blueprints/{id}",
+            get(blueprints::preview)
+                .put(blueprints::replace)
+                .delete(blueprints::delete),
+        )
+        .route("/blueprints/{id}/download", get(blueprints::download))
+        .route("/blueprints/editor/open", post(blueprints::editor::open))
+        .route("/blueprints/editor/build", post(blueprints::editor::build))
+        .route("/blueprints/{id}/editor", get(blueprints::editor::stored))
+        .route("/blueprints/inspect", post(h::blueprint::inspect))
+        .route(
+            "/vnodes/{id}/instances",
+            post(h::create).layer(DefaultBodyLimit::max(12 * 1024 * 1024 + 128 * 1024)),
+        )
+        .route("/vnodes/{id}/instances/import", post(h::import))
+}

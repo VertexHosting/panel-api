@@ -2,6 +2,9 @@
 
 Rust 2024, Axum and PostgreSQL via SQLx.
 
+Cargo workspace with the main binary crate in `crates/vpanel-api`.
+Run Cargo commands from the workspace root.
+
 ## Run locally
 
 With PostgreSQL running and a local role that can create databases, run
@@ -9,17 +12,77 @@ With PostgreSQL running and a local role that can create databases, run
 ```sh
 createdb vertex_panel
 cp .env.example .env
-cargo run
+# Configure DB_DSN, then apply migrations
+./dbox up
+cargo run -p vpanel-api
 ```
 
-Set `DATABASE_URL` in `.env` to match your PostgreSQL credentials before starting.
-Environment variables override the file. The API binds to `127.0.0.1:8080`
+Set `DB_DSN` in `.env` to match your PostgreSQL credentials before starting.
+Environment variables override the file. The API binds to `127.0.0.1:22016`
 by default and uses up to 10 connections per process. Configure these with
 `API_HOST` and `DB_MAX_CONNECTIONS`. Use `RUST_LOG` to change logging.
 
-Startup requires a working connection and applies embedded SQLx migrations.
-Add numbered SQL files such as `migrations/0001_users.sql` and rebuild.
-There are no domain tables yet.
+Startup requires a working PostgreSQL connection. Manage migrations with dbox
+from the workspace root; the API does not apply migrations automatically.
+
+```sh
+./dbox make <name>
+./dbox up
+./dbox status
+```
+
+## Authentication setup
+
+Configure `FRONTEND_URL`, `RESEND_API_KEY`, `EMAIL_FROM_ADDRESS` and
+`EMAIL_FROM_NAME` in `.env` before starting. Email verification is required before
+login. The sender must be permitted by Resend.
+
+See [docs/auth.md](docs/auth.md) for request bodies, frontend email links, session
+behavior and security limits.
+
+## Roles and permissions
+
+After registering and verifying your account, bootstrap ownership explicitly:
+
+```sh
+cargo run -p vpanel-api -- --bootstrap-owner owner@example.com
+```
+
+There is no first-signup admin shortcut. Owner is fixed at position 0 and @everyone
+stays last. Custom role positions remain contiguous through transactional moves.
+Permissions are decimal-string bitfields, including flags above bit 64.
+
+See [docs/permissions.md](docs/permissions.md) for role CRUD, member assignments,
+hierarchy rules, ownership transfer, permission flags and audit routes.
+
+## vNode inventory, monitoring and encryption
+
+Configure `ENCRYPTION_KEYS` and `ENCRYPTION_ACTIVE_KEY_ID` alongside the existing
+settings before starting. The keyring must retain the keys used by stored credentials.
+
+Location/vNode CRUD, write-only token rotation and encryption-key rewrap are
+permission-protected. Each API process checks registered nodes every 30 seconds.
+Separate permissions control health, system reports, guest metrics and network
+diagnostics. Additional permissions control bridge and pool creation, updates,
+deletion and reconciliation. New bridges default to dual stack with IPv6 first. See [docs/vnodes.md](docs/vnodes.md) for routes, history retention,
+endpoint policy, encryption configuration, key rotation and auditing.
+
+## Instances
+
+See [instance management](docs/instances.md) for creation, imports, customer assignments,
+guest access, console connections and file transfers. [Workspaces](docs/workspaces.md)
+cover shared ownership of instances, invitations and per-member access.
+
+## In-app Help
+
+`GET /v1/help` returns the signed-in member’s guide catalog. Each record includes
+its topic, URL slug, search keywords and Markdown. The API includes the
+administrative guides only when the member has `admin.access`.
+
+Edit the [guide files](docs/help) and register new slugs in
+[the Help handler](crates/vpanel-api/src/handlers/help.rs). Start each guide
+with an H1 and a one-paragraph summary. Use H2s for the table of contents.
+The API embeds these files at compile time. Rebuild and restart it after edits.
 
 ## Public probes
 
@@ -27,15 +90,25 @@ There are no domain tables yet.
 - `GET /v1/ready` runs a PostgreSQL query with a two-second deadline. It returns 200 on success or 503 if the database is unavailable.
 
 Responses include a kaomoji `code`, numeric HTTP `status` and `data`.
-Errors provide `data.message`. No authentication is wired up yet.
+Errors provide `data.message`. See [authentication](docs/auth.md) for registration,
+login, verification, recovery, profile and session routes.
+
+## Postman
+
+Import [the complete collection](postman/vPanel.postman_collection.json) and optionally
+[the local environment](<postman/vPanel Local.postman_environment.json>).
+See [postman/README.md](postman/README.md) for credentials, automatic token capture,
+owner bootstrap and multi-account/session workflows.
 
 ## Adding a feature
 
-Register routes in `src/api.rs`. Keep HTTP extraction and response mapping in
-`src/handlers/<feature>.rs`, business rules in `src/services/<feature>.rs`
-and PostgreSQL queries in `src/db/<feature>.rs`. Construct services in
-`src/state.rs` using clones of the shared pool. Keep startup and shutdown in
-`src/main.rs`.
+Register routes in `crates/vpanel-api/src/api.rs`. Keep HTTP extraction and response mapping in
+`crates/vpanel-api/src/handlers/<feature>.rs`, business rules in `crates/vpanel-api/src/services/<feature>.rs`
+and PostgreSQL queries in `crates/vpanel-api/src/db/<feature>.rs`. Construct services in
+`crates/vpanel-api/src/services/mod.rs` using clones of the shared pool. Access them
+through `AppState.services`. Keep startup and shutdown in
+`crates/vpanel-api/src/main.rs`. Server draining and signal handling live in
+`crates/vpanel-api/src/server.rs`.
 
 ```sh
 cargo fmt --check
@@ -45,3 +118,28 @@ cargo test
 ```
 
 The route tests run without a PostgreSQL server.
+
+## IDs
+
+Use snowflake IDs for all panel entities, generated through the shared `IdService`.
+Store IDs as PostgreSQL `BIGINT` (`i64`) and expose them as decimal strings in JSON
+to avoid JavaScript precision loss. External systems keep their own identifiers.
+
+The ID service is split into `services/ids/mod.rs` (shared handle), `generator.rs`
+(checked timestamps and sequences), `lease.rs` (ownership and heartbeat), and
+`error.rs` (typed errors). SQL stays in `db/worker_ids.rs`. Response envelopes,
+kaomoji constants and HTTP errors live in separate files under `response/`.
+
+Worker IDs are leased automatically from PostgreSQL (0–1023), with no worker ID
+configuration. Leases last 60 seconds and renew every 20 seconds; database operations
+have a five-second timeout. A renewal failure disables ID generation and initiates
+API shutdown. Local expiry checks also reject IDs if the heartbeat stalls.
+
+Each worker reserves an upper timestamp bound in PostgreSQL. That bound survives
+release and crashes; a worker cannot be reused until database time passes it.
+Generation stays within the reserved range and rejects clock rollback, timestamp
+overflow and per-millisecond sequence exhaustion. Call `IdService::next()` and
+propagate failures. Cloned services share one generator. The fixed epoch is
+2026-01-01 UTC and must never change after storing IDs. Keep clocks synchronized;
+clock skew can temporarily prevent generation. The database lease table and its
+reserved timestamps must not be reset while IDs or API processes exist.

@@ -1,0 +1,132 @@
+diff --git a/crates/vnode-core/src/services/stats/mod.rs b/crates/vnode-core/src/services/stats/mod.rs
+index 77ff0b1..ee900e1 100644
+--- a/crates/vnode-core/src/services/stats/mod.rs
++++ b/crates/vnode-core/src/services/stats/mod.rs
+@@ -1,5 +1,6 @@
+ mod host;
+ mod instance;
++mod pool;
+ 
+ use crate::env::Env;
+ pub use host::Host;
+@@ -85,6 +86,7 @@ impl StatsService {
+ 
+ #[derive(Default)]
+ struct DiskCache {
++    pool: pool::PoolSampler,
+     fetched: Option<Instant>,
+     metrics: HashMap<String, DiskMetrics>,
+ }
+@@ -164,7 +166,11 @@ async fn collect(
+             })
+             .collect()
+     });
+-    let host = local.finish(pool, space, instances.as_ref());
++    let mut host = local.finish(pool, space, instances.as_ref());
++    if let Some((bytes, age_ms)) = disks.pool.sample(incus, pool) {
++        host.storage["pool_used_bytes"] = bytes.into();
++        host.storage["pool_sampled_at_ms"] = sampled_at_ms.saturating_sub(age_ms).into();
++    }
+     Snapshot {
+         sampled,
+         sampled_at_ms,
+diff --git a/docs/stats.md b/docs/stats.md
+index 299b576..4747cdb 100644
+--- a/docs/stats.md
++++ b/docs/stats.md
+@@ -43,6 +43,7 @@ Linux procfs describes the entire host, including non-vNode workloads. Instance
+ | `cpu.utilization_percent` | Percentage of aggregate CPU ticks spent outside idle and I/O wait, 0 to 100 |
+ | `memory.total_bytes`, `available_bytes`, `used_bytes` | MemTotal, MemAvailable and their difference |
+ | `storage.pool`, `total_bytes`, `used_bytes`, `available_bytes` | Configured Incus pool, reported space and remaining space. A plain directory can share its filesystem with other workloads |
++| `storage.pool_used_bytes`, `pool_sampled_at_ms` | Optional allocated bytes under the configured Incus directory pool, including images and snapshots. Timestamp is the start of the scan in Unix milliseconds. |
+ | `network` | Traffic by host interface, including bridges, virtual links and loopback |
+ | `uptime_seconds`, `load_average` | Whole seconds since boot and Linux load averages over 1, 5 and 15 minutes |
+ | `instances.total`, `running`, `unknown` | Database rows, guests with Running status, rows missing Incus state records |
+@@ -52,6 +53,8 @@ Linux procfs describes the entire host, including non-vNode workloads. Instance
+ 
+ Provisioning subtracts known limits from logical CPUs, RAM and pool size, flooring at zero. RAM and disk estimates are also capped at currently available space. Treat this as a planning estimate. With `limits_complete=false`, unbounded or unknown guests can consume the apparent headroom. Even complete totals cannot guarantee placement. CPU pin conflicts, system overhead, overcommit, other projects, snapshots and simultaneous provisioning can affect availability.
+ 
++Directory pool usage is collected asynchronously, at most once per minute while sampling. The first snapshot may omit it. vNode needs local read access to the Incus pool source and GNU nice and du under /usr/bin. The scan stays on one filesystem and times out after 20 seconds. Failed scans omit the reading. Filesystem compression, reflinks and deduplication can affect accounting.
++
+ ## Container and VM fields
+ 
+ | Field | Meaning |
+diff --git a/crates/vnode-core/src/services/stats/pool.rs b/crates/vnode-core/src/services/stats/pool.rs
+new file mode 100644
+index 0000000..0f72391
+--- /dev/null
++++ b/crates/vnode-core/src/services/stats/pool.rs
+@@ -0,0 +1,73 @@
++use std::{
++    path::Path,
++    process::Stdio,
++    time::{Duration, Instant},
++};
++use tokio::{process::Command, task::JoinSet, time::timeout};
++use vnode_incus::IncusClient;
++
++const INTERVAL: Duration = Duration::from_secs(60);
++const DEADLINE: Duration = Duration::from_secs(20);
++
++#[derive(Default)]
++pub(super) struct PoolSampler {
++    jobs: JoinSet<Option<u64>>,
++    started: Option<Instant>,
++    last: Option<(u64, Instant)>,
++}
++
++impl PoolSampler {
++    // Start work only while stats are being collected. Never block a health
++    // request on a filesystem walk, or start a second walk while one is running.
++    pub fn sample(&mut self, incus: &IncusClient, pool: &str) -> Option<(u64, u64)> {
++        if let Some(result) = self.jobs.try_join_next() {
++            self.last = result.ok().flatten().zip(self.started);
++        }
++        if self.jobs.is_empty() && self.started.is_none_or(|t| t.elapsed() >= INTERVAL) {
++            self.started = Some(Instant::now());
++            let client = incus.clone();
++            let name = pool.to_owned();
++            self.jobs.spawn(async move {
++                timeout(DEADLINE, directory_bytes(&client, &name))
++                    .await
++                    .ok()
++                    .flatten()
++            });
++        }
++        let (bytes, started) = self.last?;
++        let age = started.elapsed();
++        (age <= INTERVAL + DEADLINE).then_some((bytes, age.as_millis() as u64))
++    }
++}
++
++async fn directory_bytes(incus: &IncusClient, pool: &str) -> Option<u64> {
++    let info = incus.storage_pool(pool).await.ok()??;
++    if info.driver != "dir" || info.status != "Created" {
++        return None;
++    }
++    let source = Path::new(info.config.get("source")?);
++    if !source.is_absolute() || source.parent().is_none() {
++        return None;
++    }
++    // Use the local Incus pool configuration, never a path from a request.
++    // Count allocated blocks on this filesystem without following symlinks.
++    let output = Command::new("/usr/bin/nice")
++        .args(["-n", "19", "/usr/bin/du", "-sx", "-B1", "--", "."])
++        .current_dir(source)
++        .stdin(Stdio::null())
++        .stderr(Stdio::null())
++        .kill_on_drop(true)
++        .output()
++        .await
++        .ok()?;
++    if !output.status.success() {
++        tracing::warn!(pool, "Could not measure the Incus directory pool");
++        return None;
++    }
++    std::str::from_utf8(&output.stdout)
++        .ok()?
++        .split_whitespace()
++        .next()?
++        .parse()
++        .ok()
++}

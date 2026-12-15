@@ -1,0 +1,177 @@
+use super::{Change, Error, RoleService};
+use crate::{
+    db::{
+        Transaction,
+        auth::users,
+        roles::{self, membership, mutations},
+    },
+    permissions::{Bitfield, Permission},
+};
+use serde_json::json;
+
+impl RoleService {
+    pub async fn initialize(&self) -> Result<(), Error> {
+        let mut transaction = self.pool.begin().await?;
+        roles::access::lock(&mut transaction).await?;
+
+        let existing = roles::list(&mut *transaction).await?;
+
+        if !existing.is_empty() {
+            let ordered = existing
+                .iter()
+                .enumerate()
+                .all(|(index, role)| role.position == index as i32);
+            let protected = existing.first().is_some_and(|role| role.kind == "owner")
+                && existing.last().is_some_and(|role| role.kind == "everyone");
+
+            if !ordered || !protected {
+                return Err(Error::Uninitialized);
+            }
+
+            transaction.commit().await?;
+            return Ok(());
+        }
+
+        // System roles are created together so the deferred layout constraint is satisfied.
+        for (name, kind, position, permissions) in [
+            (
+                "Owner",
+                "owner",
+                0,
+                Bitfield::flag(Permission::Administrator),
+            ),
+            ("@everyone", "everyone", 1, Bitfield::everyone()),
+        ] {
+            mutations::create(
+                &mut transaction,
+                mutations::NewRole {
+                    id: self.ids.next()?,
+                    name,
+                    description: None,
+                    color_hex: None,
+                    kind,
+                    position,
+                    permissions: &permissions.to_string(),
+                    created_by: None,
+                },
+            )
+            .await?;
+        }
+
+        self.record(
+            &mut transaction,
+            Change {
+                actor_id: None,
+                target_user_id: None,
+                role_id: None,
+                action: "roles.initialized",
+                metadata: json!({"source": "startup"}),
+            },
+        )
+        .await?;
+
+        transaction.commit().await?;
+
+        tracing::info!("Owner and @everyone roles initialized");
+
+        Ok(())
+    }
+
+    pub async fn bootstrap_owner(&self, email: &str) -> Result<i64, Error> {
+        let email = normalized_email(email)?;
+        let mut transaction = self.pool.begin().await?;
+        roles::access::lock(&mut transaction).await?;
+
+        let user = verified_user(&mut transaction, &email).await?;
+        let owner = owner_role(&mut transaction).await?;
+        let changed = membership::assign(&mut transaction, user.id, owner.id, None).await?;
+
+        if changed {
+            self.record(
+                &mut transaction,
+                Change {
+                    actor_id: None,
+                    target_user_id: Some(user.id),
+                    role_id: Some(owner.id),
+                    action: "owner.granted",
+                    metadata: json!({"source": "local_cli"}),
+                },
+            )
+            .await?;
+        }
+
+        transaction.commit().await?;
+
+        Ok(user.id)
+    }
+
+    pub async fn transfer_owner(&self, from: &str, to: &str) -> Result<i64, Error> {
+        let from = normalized_email(from)?;
+        let to = normalized_email(to)?;
+
+        if from == to {
+            return Err(Error::Validation(
+                "Choose two different accounts for ownership transfer",
+            ));
+        }
+
+        let mut transaction = self.pool.begin().await?;
+        roles::access::lock(&mut transaction).await?;
+
+        let source = users::lock_by_email(&mut transaction, &from)
+            .await?
+            .ok_or(Error::NotFound("Source owner account not found"))?;
+        let target = verified_user(&mut transaction, &to).await?;
+        let owner = owner_role(&mut transaction).await?;
+
+        if !roles::access::is_owner(&mut transaction, source.id).await? {
+            return Err(Error::Validation("The source account is not an owner"));
+        }
+
+        membership::assign(&mut transaction, target.id, owner.id, None).await?;
+        membership::revoke(&mut transaction, source.id, owner.id).await?;
+
+        self.record(&mut transaction, Change {
+            actor_id: None, target_user_id: Some(target.id), role_id: Some(owner.id),
+            action: "owner.transferred",
+            metadata: json!({"source": "local_cli", "previous_owner_id": source.id.to_string()}),
+        }).await?;
+
+        transaction.commit().await?;
+
+        Ok(target.id)
+    }
+}
+
+fn normalized_email(email: &str) -> Result<String, Error> {
+    crate::security::email::normalize(email)
+        .ok_or(Error::Validation("Provide a valid email address"))
+}
+
+async fn verified_user(
+    transaction: &mut Transaction<'_>,
+    email: &str,
+) -> Result<users::User, Error> {
+    let user = users::lock_by_email(transaction, email)
+        .await?
+        .ok_or(Error::NotFound(
+            "Account not found; register and verify it first",
+        ))?;
+
+    if user.email_verified_at.is_none()
+        || user.deleted_at.is_some()
+        || user.acc_disabled_at.is_some()
+    {
+        return Err(Error::Validation("The account must be verified and active"));
+    }
+
+    Ok(user)
+}
+
+async fn owner_role(transaction: &mut Transaction<'_>) -> Result<roles::Role, Error> {
+    roles::list(&mut **transaction)
+        .await?
+        .into_iter()
+        .find(|role| role.kind == "owner")
+        .ok_or(Error::Uninitialized)
+}
