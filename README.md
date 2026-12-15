@@ -16,6 +16,9 @@ run this from an API checkout to install the latest successful `main` builds.
 bash install.sh --main
 ```
 
+For an existing installation, run `bash install.sh --main --update`.
+The API listens on `127.0.0.1:22016` and the frontend on `127.0.0.1:22017`.
+
 The [installation guide](docs/install.md) covers PostgreSQL, first sign-in,
 upgrades, unattended installs and versioned releases.
 

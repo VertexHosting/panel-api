@@ -39,7 +39,7 @@ independently. Use a matching release pair for long-lived deployments.
 
 The packaged frontend sends API requests to the same origin. Your HTTPS endpoint
 must route `/v1/*` (including WebSocket upgrades) to `127.0.0.1:22016` without
-stripping the prefix and all other paths to `127.0.0.1:3000`.
+stripping the prefix and all other paths to `127.0.0.1:22017`.
 
 Register and verify your account, then grant ownership on the host as root.
 
@@ -69,8 +69,15 @@ The command updates the shared database immediately. Reopen the panel at the cor
 
 ## Upgrades and unattended setup
 
+Use the same installer to update both services. The `--update` flag requires
+an existing install and keeps its configuration and encryption keys. The
+older `--replace` option still works. If your proxy points to the old frontend
+port 3000, change its upstream to 22017 or keep your port with a systemd
+drop-in setting `Environment=PORT=3000` under `[Service]` for `vpanel-web`.
+The installer reads the service's configured port for the login check.
+
 ```sh
-bash install.sh --main --replace
+bash install.sh --main --update
 sudo systemctl status vpanel-api vpanel-web
 sudo journalctl -u vpanel-api -u vpanel-web -n 50
 ```
@@ -86,7 +93,7 @@ Use the default API listen address for the readiness check.
 
 ```sh
 bash install.sh --main --non-interactive --config /secure/vpanel.env
-bash install.sh --main --non-interactive --replace
+bash install.sh --main --non-interactive --update
 ```
 
 Unattended mode needs root or passwordless sudo. Upgrades preserve the installed

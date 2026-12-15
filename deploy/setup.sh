@@ -172,6 +172,16 @@ install_services() {
     printf 'Installed %s\n' "$release"
 }
 
+frontend_port() {
+    local environment port
+    environment=$(systemctl show vpanel-web.service --property=Environment --value)
+    [[ $environment =~ (^|[[:space:]])PORT=([0-9]{1,5})($|[[:space:]]) ]] ||
+        fail 'Expected PORT in the vpanel-web.service environment.'
+    port=${BASH_REMATCH[2]}
+    (( 10#$port >= 1 && 10#$port <= 65535 )) || fail 'Invalid frontend port.'
+    printf '%s' "$port"
+}
+
 start_service() {
     local service=$1 url=$2
     systemctl restart "$service"
@@ -212,7 +222,7 @@ main() {
     if [[ -e $prefix/current || -L $prefix/current ]]; then
         [[ -L $prefix/current && -f $config ]] || fail 'Restore the original installation and .env before upgrading.'
         if ! $replace; then
-            $interactive || fail 'Use --replace to upgrade.'
+            $interactive || fail 'Use --update to upgrade.'
             confirm 'Replace both services and keep the existing configuration?' || fail 'Upgrade cancelled.'
         fi
     fi
@@ -235,10 +245,12 @@ main() {
     install_services
 
     if $start; then
+        local port
+        port=$(frontend_port)
         systemctl enable "${services[@]}"
         start_service vpanel-api.service http://127.0.0.1:22016/v1/ready
-        start_service vpanel-web.service http://127.0.0.1:3000/login
-        echo 'vPanel is ready. API 127.0.0.1:22016, frontend 127.0.0.1:3000.'
+        start_service vpanel-web.service "http://127.0.0.1:$port/login"
+        printf 'vPanel is ready. API 127.0.0.1:22016, frontend 127.0.0.1:%s.\n' "$port"
     else
         echo 'To start both services, run systemctl enable --now vpanel-api vpanel-web.'
     fi

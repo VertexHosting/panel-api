@@ -7,6 +7,7 @@ version=''
 private=false
 snapshot=false
 unattended=false
+update=false
 options=()
 
 fail() { printf 'vPanel installation failed. %s\n' "$*" >&2; exit 1; }
@@ -15,13 +16,14 @@ usage() {
     cat <<'HELP'
 Usage: bash install.sh [options]
 
-Install the vPanel API and frontend on Linux with systemd.
+Install or update the vPanel API (22016) and frontend (22017) on Linux with systemd.
   --main                Use the latest main builds from both repos via gh
   --version vX.Y.Z      Install matching releases (default: latest)
   --private             Download releases using your GitHub CLI credentials
   --config FILE         Supply a complete API .env for a new installation
   --non-interactive     Skip prompts, requires --config or an existing .env
-  --replace             Upgrade both services, preserving /etc/vpanel/.env
+  --update              Upgrade an existing installation, preserving /etc/vpanel/.env
+  --replace             Skip the replacement prompt on an existing installation
   --no-start            Leave service enablement and runtime unchanged
 HELP
 }
@@ -86,6 +88,7 @@ main() {
             --version) version=${2:?Expected a release tag}; shift ;;
             --non-interactive) unattended=true; options+=("$1") ;;
             --config) options+=("$1" "${2:?Expected a configuration file}"); shift ;;
+            --update) update=true; options+=(--replace) ;;
             --replace|--no-start) options+=("$1") ;;
             *) fail "Unknown option $1. See --help." ;;
         esac
@@ -93,6 +96,9 @@ main() {
     done
 
     [[ $(uname -s) == Linux && -d /run/systemd/system ]] || fail 'Use a Linux host running systemd.'
+    if $update && [[ ! -L /opt/vpanel/current ]]; then
+        fail 'No installed vPanel release found. Omit --update for a fresh install.'
+    fi
     case $(uname -m) in
         x86_64|amd64) arch=amd64 ;;
         aarch64|arm64) arch=arm64 ;;

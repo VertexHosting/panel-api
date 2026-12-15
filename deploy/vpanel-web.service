@@ -9,7 +9,7 @@ Type=exec
 User=vpanel-web
 Group=vpanel-web
 WorkingDirectory=/opt/vpanel/current/web
-Environment=NODE_ENV=production HOSTNAME=127.0.0.1 PORT=3000 NEXT_TELEMETRY_DISABLED=1
+Environment=NODE_ENV=production HOSTNAME=127.0.0.1 PORT=22017 NEXT_TELEMETRY_DISABLED=1
 ExecStart=/opt/vpanel/current/web/node server.js
 ReadWritePaths=/opt/vpanel/current/web/.next/cache
 Restart=on-failure
