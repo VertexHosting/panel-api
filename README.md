@@ -5,6 +5,18 @@ Rust 2024, Axum and PostgreSQL via SQLx.
 Cargo workspace with the main binary crate in `crates/vpanel-api`.
 Run Cargo commands from the workspace root.
 
+## Install on Linux
+
+On a Linux systemd host with GitHub CLI access to both panel repositories,
+run this from an API checkout to install the latest successful `main` builds.
+
+```sh
+bash install.sh --main
+```
+
+The [installation guide](docs/install.md) covers PostgreSQL, first sign-in,
+upgrades, unattended installs and versioned releases.
+
 ## Run locally
 
 With PostgreSQL running and a local role that can create databases, run
@@ -12,8 +24,7 @@ With PostgreSQL running and a local role that can create databases, run
 ```sh
 createdb vertex_panel
 cp .env.example .env
-# Configure DB_DSN, then apply migrations
-./dbox up
+# Set DB_DSN, email settings and encryption keys in .env
 cargo run -p vpanel-api
 ```
 
@@ -22,13 +33,26 @@ Environment variables override the file. The API binds to `127.0.0.1:22016`
 by default and uses up to 10 connections per process. Configure these with
 `API_HOST` and `DB_MAX_CONNECTIONS`. Use `RUST_LOG` to change logging.
 
-Startup requires a working PostgreSQL connection. Manage migrations with dbox
-from the workspace root; the API does not apply migrations automatically.
+## Database migrations
+
+vPanel embeds the `up.sql` files in `db/migrations` at build time. On startup,
+including local ownership commands, it initializes dbox's `schema_migrations`
+table if needed and applies pending migrations before leasing a worker ID.
+The deployed binary needs only the configured PostgreSQL database and permissions
+to apply any pending changes. No dbox executable or SQL files are needed at runtime.
+
+A PostgreSQL advisory lock serializes concurrent vPanel starts. All pending
+migrations and their history records commit together. If a migration fails,
+startup stops and the batch rolls back.
+
+Use dbox from the workspace root to create migrations and inspect their status.
+Rebuild the API after adding a migration. vPanel skips migrations already
+recorded by directory ID. If an applied script changes, vPanel logs a warning
+and leaves the database unchanged for that migration.
 
 ```sh
 ./dbox make <name>
-./dbox up
-./dbox status
+DB_TYPE=postgres ./dbox status
 ```
 
 ## Authentication setup

@@ -1,0 +1,24 @@
+# Managed by the vPanel installer
+[Unit]
+Description=vPanel frontend
+Wants=network-online.target
+After=network-online.target vpanel-api.service
+
+[Service]
+Type=exec
+User=vpanel-web
+Group=vpanel-web
+WorkingDirectory=/opt/vpanel/current/web
+Environment=NODE_ENV=production HOSTNAME=127.0.0.1 PORT=3000 NEXT_TELEMETRY_DISABLED=1
+ExecStart=/opt/vpanel/current/web/node server.js
+ReadWritePaths=/opt/vpanel/current/web/.next/cache
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

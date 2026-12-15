@@ -1,0 +1,22 @@
+# Managed by the vPanel installer
+[Unit]
+Description=vPanel API
+Wants=network-online.target
+After=network-online.target postgresql.service
+
+[Service]
+Type=exec
+User=vpanel-api
+Group=vpanel-api
+WorkingDirectory=/etc/vpanel
+ExecStart=/opt/vpanel/current/vpanel-api
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target
