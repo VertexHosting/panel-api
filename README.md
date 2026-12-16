@@ -1,5 +1,11 @@
 # Vertex panel API
 
+[Join the Vertex Discord](https://discord.gg/F3jstWeYyK)
+
+> **Source available for inspection only.** Under the [license](LICENSE),
+> you need the licensor's prior written permission to build, run, modify or
+> redistribute this project. Commercial use requires a separate written agreement.
+
 Rust 2024, Axum and PostgreSQL via SQLx.
 
 The main binary lives in `crates/vpanel-api`. The workspace also includes
