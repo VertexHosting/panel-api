@@ -5,22 +5,60 @@ The installer uses Bash, curl, tar, sha256sum, awk, flock, OpenSSL and sudo.
 The frontend package includes Node.js. Both services run under separate system
 accounts. The installer leaves your web server, TLS and firewall settings alone.
 
-## Install from main
+## Guided setup
 
-Run `gh auth login` as your normal user. Your GitHub account needs permission to
-read Actions artifacts in both `VertexHosting/panel-api` and
-`VertexHosting/panel-frontend`. From a checkout of the API, run
-`bash install.sh --main`. To download the script without a checkout, use
+Once you have permission to run vPanel and the components you need, download
+the [installer](https://vpanel.vertexapp.net/installer) on the target server.
+Use a regular account with sudo access. Have Python 3 available for IP address
+validation. Start with a preview using example values.
 
 ```sh
-gh api -H 'Accept: application/vnd.github.raw+json' \
-    'repos/VertexHosting/panel-api/contents/install.sh?ref=main' > install.sh
-bash install.sh --main
+curl -fsSL https://vpanel.vertexapp.net/installer -o vertex-setup.sh
+less vertex-setup.sh
+bash vertex-setup.sh --preview
+bash vertex-setup.sh
 ```
 
-This checks the newest push build on each main branch and stops if either build
-hasn't succeeded. Artifacts expire after seven days. The two branches advance
-independently. Use a matching release pair for long-lived deployments.
+Choose **Both** for a single host. For separate servers, use `--panel` on
+the panel host and `--node` on each instance host. Press Enter to accept
+the value in brackets. Type `:quit` at a setup prompt to exit. Review the
+plan before confirming. The wizard asks separately before installing system
+packages. Public builds download over HTTPS without a GitHub login.
+
+The default combination uses vPanel nightly builds and the latest stable vNode
+release. Enter `nightly` at the vNode version prompt for a development build. Back up your database and configuration before updating. Setup
+recognizes existing installations and keeps their keys. For a replica or
+restore, select the complete configuration file option and provide the
+original encryption keyring.
+
+For vNode, keep the default local address when the panel runs on the same
+machine. After [first setup](#first-setup), [register the node](help/vnodes.md)
+at `http://127.0.0.1:22014/v1`. Copy the value of `API_TOKEN` from the
+node's `.env` file (default `/opt/vnode/.env`) privately. For a separate host,
+use an HTTPS reverse proxy or an encrypted private network with an address
+the panel API can reach.
+
+To build the standalone script from this checkout, run
+`bash installer/build.sh > vertex-setup.sh`. The builder combines the
+shared download and PostgreSQL helpers with the prompts in `installer/`.
+The original `install.sh` still supports panel-only and unattended installs.
+
+## Install a panel nightly
+
+After both architectures build on a push to main, each repository updates a
+single public `nightly` prerelease. The older `--main` flag still works.
+A build in progress leaves the last published nightly available.
+
+```sh
+curl -fsSL https://github.com/VertexHosting/panel-api/releases/download/nightly/install.sh -o install.sh
+bash install.sh --nightly
+```
+
+The [API nightly](https://github.com/VertexHosting/panel-api/releases/tag/nightly)
+and [frontend nightly](https://github.com/VertexHosting/panel-frontend/releases/tag/nightly)
+advance independently. Use a matching stable release pair for long-lived
+deployments. If a download overlaps a nightly refresh and verification fails,
+retry after publication finishes. SHA-256 verification runs before setup.
 
 ## First setup
 
@@ -77,7 +115,7 @@ drop-in setting `Environment=PORT=3000` under `[Service]` for `vpanel-web`.
 The installer reads the service's configured port for the login check.
 
 ```sh
-bash install.sh --main --update
+bash install.sh --nightly --update
 sudo systemctl status vpanel-api vpanel-web
 sudo journalctl -u vpanel-api -u vpanel-web -n 50
 ```
@@ -99,8 +137,8 @@ with the existing database URL, HTTPS frontend origin, mail settings and keyring
 Use the default API listen address for the readiness check.
 
 ```sh
-bash install.sh --main --non-interactive --config /secure/vpanel.env
-bash install.sh --main --non-interactive --update
+bash install.sh --nightly --non-interactive --config /secure/vpanel.env
+bash install.sh --nightly --non-interactive --update
 ```
 
 Unattended mode needs root or passwordless sudo. Upgrades preserve the installed
@@ -114,7 +152,7 @@ then the API repository. Wait for the frontend release to finish before publishi
 the API tag. Each workflow publishes both CPU architectures and checksums to its
 own repository. The API release includes a version-pinned installer.
 
-Run `bash install.sh` from the API checkout for the latest stable pair or
+Run `bash install.sh --stable` from the API checkout for the latest stable pair or
 `bash install.sh --version v0.1.0` for a specific pair. Use `--private` to go
 straight to GitHub CLI authentication. The installer verifies both SHA-256
 checksums before setup. Trust the publishing repositories as you would the installer.

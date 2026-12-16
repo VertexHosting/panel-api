@@ -3,9 +3,8 @@ set -euo pipefail
 
 api_repo=VertexHosting/panel-api
 web_repo=VertexHosting/panel-frontend
-version=''
+version='nightly'
 private=false
-snapshot=false
 unattended=false
 update=false
 options=()
@@ -18,8 +17,9 @@ Usage: bash install.sh [options]
 
 Install or update the vPanel API (22016) and frontend (22017) on Linux with systemd.
 After both services pass their checks, keep the active release and two rollbacks.
-  --main                Use the latest main builds from both repos via gh
-  --version vX.Y.Z      Install matching releases (default: latest)
+  --nightly, --main     Latest public development builds from both main branches
+  --stable              Latest matching stable release
+  --version vX.Y.Z      Install matching releases by tag
   --private             Download releases using your GitHub CLI credentials
   --config FILE         Supply a complete API .env for a new installation
   --non-interactive     Skip prompts, requires --config or an existing .env
@@ -43,40 +43,45 @@ release_file() {
             fail "Could not reach GitHub for $file."
         case $code in
             200) return ;;
-            403|404) private=true ;;
+            403|404) fail "No public ${version:-stable} release asset $file for $repo. Check the release or retry after publishing." ;;
             *) fail "GitHub returned HTTP $code for $file." ;;
         esac
     fi
 
     command -v gh >/dev/null || fail "No accessible release for $repo. For private access run gh auth login."
     gh release download "${tags[@]}" --repo "$repo" --pattern "$file" --output "$work/$file" --clobber ||
-        fail "Cannot download $file from $repo. Check gh auth status or use --main before the first release."
-}
-
-main_build() {
-    local repo=$1 name=$2 run
-    command -v gh >/dev/null || fail 'Install the GitHub CLI and run gh auth login for --main.'
-    run=$(gh run list --repo "$repo" --workflow build.yml --event push --branch main \
-        --limit 1 --json databaseId,conclusion --jq '.[] | select(.conclusion == "success") | .databaseId')
-    [[ $run =~ ^[0-9]+$ ]] || fail "The latest main build for $repo has not succeeded yet."
-    gh run download "$run" --repo "$repo" --name "$name" --dir "$work" ||
-        fail "Cannot download $name from run $run. Check Actions access and artifact retention."
+        fail "Cannot download $file from $repo. Check gh auth status and the release tag."
 }
 
 download() {
     local repo=$1 name=$2 archive="$2.tar.gz" checksum
     printf 'Downloading %s from %s\n' "$name" "$repo"
-    if $snapshot; then
-        main_build "$repo" "$name"
-    else
-        release_file "$repo" "$archive.sha256"
-        release_file "$repo" "$archive"
-    fi
+    release_file "$repo" "$archive.sha256"
+    release_file "$repo" "$archive"
 
     checksum=$(awk -v name="$archive" '$2 == name {print $1}' "$work/$archive.sha256")
     [[ $checksum =~ ^[0-9a-f]{64}$ ]] || fail "Missing or invalid checksum for $archive."
     (cd "$work" && printf '%s  %s\n' "$checksum" "$archive" | sha256sum -c -) ||
         fail "Verification failed for $archive. Nothing was installed."
+}
+
+stage_panel() {
+    local arch=$1
+    if [[ -z $version ]]; then
+        release_file "$api_repo" VERSION
+        version=$(<"$work/VERSION")
+        [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'Invalid stable release version.'
+    fi
+    [[ $version == nightly || $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'Expected nightly or a version like v0.1.0.'
+    printf 'Installing vPanel %s\n' "$version"
+    download "$api_repo" "vpanel-api-linux-$arch"
+    download "$web_repo" "vpanel-web-linux-$arch"
+    unset GH_TOKEN GITHUB_TOKEN
+
+    tar -xzf "$work/vpanel-api-linux-$arch.tar.gz" -C "$work" --no-same-owner vpanel-api deploy
+    tar -xzf "$work/vpanel-web-linux-$arch.tar.gz" -C "$work" --no-same-owner web
+    "$work/vpanel-api" --help >/dev/null || fail 'Check glibc and temporary directory execution permissions.'
+    "$work/web/node" --check "$work/web/server.js" || fail 'Cannot run the bundled frontend.'
 }
 
 main() {
@@ -85,7 +90,8 @@ main() {
         case $1 in
             --help|-h) usage; return ;;
             --private) private=true ;;
-            --main) snapshot=true ;;
+            --main|--nightly) version=nightly ;;
+            --stable) version='' ;;
             --version) version=${2:?Expected a release tag}; shift ;;
             --non-interactive) unattended=true; options+=("$1") ;;
             --config) options+=("$1" "${2:?Expected a configuration file}"); shift ;;
@@ -116,22 +122,7 @@ main() {
 
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
-    if ! $snapshot; then
-        if [[ -z $version ]]; then
-            release_file "$api_repo" VERSION
-            version=$(<"$work/VERSION")
-        fi
-        [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'Expected a version like v0.1.0.'
-        printf 'Installing vPanel %s\n' "$version"
-    fi
-    download "$api_repo" "vpanel-api-linux-$arch"
-    download "$web_repo" "vpanel-web-linux-$arch"
-    unset GH_TOKEN GITHUB_TOKEN
-
-    tar -xzf "$work/vpanel-api-linux-$arch.tar.gz" -C "$work" --no-same-owner vpanel-api deploy
-    tar -xzf "$work/vpanel-web-linux-$arch.tar.gz" -C "$work" --no-same-owner web
-    "$work/vpanel-api" --help >/dev/null || fail 'Check glibc and temporary directory execution permissions.'
-    "$work/web/node" --check "$work/web/server.js" || fail 'Cannot run the bundled frontend.'
+    stage_panel "$arch"
 
     if $unattended; then
         "${root[@]}" bash "$work/deploy/setup.sh" "${options[@]}" </dev/null

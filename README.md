@@ -15,19 +15,24 @@ Run Cargo commands from the workspace root.
 
 ## Install on Linux
 
+With permission to run the software, use the [guided installer](https://vpanel.vertexapp.net/installer)
+for vPanel, vNode or both. You can [preview the steps](docs/install.md#guided-setup)
+before making changes.
+
+```sh
+curl -fsSL https://vpanel.vertexapp.net/installer | bash
+```
+
 Each **vNode host** needs [Incus](https://linuxcontainers.org/incus/docs/main/installing/)
 installed and running to manage containers and virtual machines. The interactive
 vNode installer can set up Incus through APT. You can skip Incus on a host that
 only runs the vPanel API and frontend.
 
-On a Linux systemd host with GitHub CLI access to both panel repositories,
-run this from an API checkout to install the latest successful `main` builds.
+From an API checkout, use `bash install.sh --nightly` for the latest successful
+main builds of the API and frontend. Use `bash install.sh --nightly --update`
+to upgrade. The older `--main` flag is an alias for `--nightly`.
+Public downloads use curl and require no GitHub account.
 
-```sh
-bash install.sh --main
-```
-
-For an existing installation, run `bash install.sh --main --update`.
 The API listens on `127.0.0.1:22016` and the frontend on `127.0.0.1:22017`.
 
 The [installation guide](docs/install.md) covers PostgreSQL, first sign-in,
