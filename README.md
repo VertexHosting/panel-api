@@ -9,6 +9,11 @@ Run Cargo commands from the workspace root.
 
 ## Install on Linux
 
+Each **vNode host** needs [Incus](https://linuxcontainers.org/incus/docs/main/installing/)
+installed and running to manage containers and virtual machines. The interactive
+vNode installer can set up Incus through APT. You can skip Incus on a host that
+only runs the vPanel API and frontend.
+
 On a Linux systemd host with GitHub CLI access to both panel repositories,
 run this from an API checkout to install the latest successful `main` builds.
 
