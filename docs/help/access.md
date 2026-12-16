@@ -10,7 +10,7 @@ Open the instance in the workspace that owns it. If you see **View as admin** or
 
 1. Open **Instance options** (the three dots beside the power controls).
 2. Turn on **Advanced features**. You can also use [Preferences](/preferences) in **Account settings**.
-3. Look for **Console**, guest agent tools or extra file actions. Each still needs permission.
+3. Look for **Console**, **vNode Agent** or extra file actions. Each still needs permission.
 
 This choice is saved for your account in this browser. Check it again on a different device or in a private window. **Reduce motion** is also available in Preferences.
 

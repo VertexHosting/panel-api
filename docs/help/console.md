@@ -20,6 +20,6 @@ Enable [Advanced features](/help/access) and open **Console**. The tools you see
 
 ## A console stays blank
 
-Check that the right app is selected and still running. Look for an exit code under **Applications**. If the program writes to a file, use **Follow log** with the path from its configuration. If all apps show an unavailable agent, check **Guest agent** under Applications or contact the owner.
+Check that the right app is selected and still running. Look for an exit code under **Applications**. If the program writes to a file, use **Follow log** with the path from its configuration. If the agent is unavailable for all apps, check **Applications → vNode Agent** or contact the owner.
 
 > **Terminal access can give you root inside the guest.** Check which instance you opened before making changes. Remove secrets before sharing logs.

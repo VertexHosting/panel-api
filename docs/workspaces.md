@@ -44,7 +44,7 @@ string for visibility and metrics with `((1n << 112n) | (1n << 137n)).toString()
 | 112 | View instances and status |
 | 117–118 | Start, stop |
 | 123–125 | Run commands, use terminal, follow logs |
-| 126–127 | View agent, manage agent |
+| 126–127 | View vNode Agent health, manage vNode Agent |
 | 128–131 | View apps and environment, manage apps, control processes, access app consoles |
 | 132–134 | Read files, write files, view networking |
 | 137 | Read metrics |
