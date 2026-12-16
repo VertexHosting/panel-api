@@ -17,6 +17,7 @@ usage() {
 Usage: bash install.sh [options]
 
 Install or update the vPanel API (22016) and frontend (22017) on Linux with systemd.
+After both services pass their checks, keep the active release and two rollbacks.
   --main                Use the latest main builds from both repos via gh
   --version vX.Y.Z      Install matching releases (default: latest)
   --private             Download releases using your GitHub CLI credentials

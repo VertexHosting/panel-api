@@ -83,9 +83,16 @@ sudo journalctl -u vpanel-api -u vpanel-web -n 50
 ```
 
 Back up PostgreSQL before upgrading. Each install stages both packages under
-`/opt/vpanel` and switches `current` to the new directory. Older directories
-remain available for manual cleanup. Changing the link does not revert database
-changes. Use systemd drop-ins for local service overrides.
+`/opt/vpanel` and switches `current` to the new directory. Once the API readiness
+and frontend login checks pass, the installer keeps the active release and up
+to two earlier releases for rollback. It removes older installer releases,
+including those accumulated before automatic cleanup was introduced.
+
+Failed upgrades and `--no-start` skip cleanup. The next successful upgrade
+can remove these unverified releases without using either rollback slot.
+Keep anything you want to archive outside `/opt/vpanel/release.*`. Switching
+releases does not undo database migrations. Use systemd drop-ins for local
+service overrides.
 
 For unattended first setup, prepare a protected copy of [.env.example](../.env.example)
 with the existing database URL, HTTPS frontend origin, mail settings and keyring.

@@ -13,6 +13,7 @@ replace=false
 start=true
 local_db=false
 input=''
+release=''
 
 fail() { printf 'vPanel installation failed. %s\n' "$*" >&2; exit 1; }
 
@@ -146,7 +147,7 @@ ENV
 }
 
 install_services() {
-    local account unit release
+    local account unit
     for account in vpanel-api vpanel-web; do
         if ! id "$account" >/dev/null 2>&1; then
             useradd --system --user-group --home-dir /nonexistent --shell /usr/sbin/nologin "$account"
@@ -157,6 +158,7 @@ install_services() {
     # Stage the pair together, then switch the current link in one rename.
     install -d -o root -g root -m 0755 "$prefix"
     release=$(mktemp -d "$prefix/release.XXXXXXXX")
+    touch "$release/.vpanel-pending"
     install -m 0755 "$bundle/vpanel-api" "$release/vpanel-api"
     cp -a --no-preserve=ownership "$bundle/web" "$release/web"
     chmod -R go-w,a+rX "$release/web"
@@ -170,6 +172,55 @@ install_services() {
     mv -Tf "$release/active" "$prefix/current"
     systemctl daemon-reload
     printf 'Installed %s\n' "$release"
+}
+
+prune_releases() {
+    local previous=$1 dir newest='' second=''
+    local -a candidates=()
+
+    if [[ ! $prefix/current -ef $release ]]; then
+        echo 'Current release changed during setup. Skipping cleanup.' >&2
+        return
+    fi
+    if ! rm -- "$release/.vpanel-pending"; then
+        echo 'Could not mark the new release ready. Skipping cleanup.' >&2
+        return
+    fi
+    if ! command -v mountpoint >/dev/null; then
+        echo 'Cannot check release mount points. Skipping cleanup.' >&2
+        return
+    fi
+
+    # Older installers used the same directory layout without a pending marker.
+    for dir in "$prefix"/release.????????; do
+        [[ ${dir##*/} =~ ^release\.[a-zA-Z0-9]{8}$ ]] || continue
+        [[ -d $dir && ! -L $dir && -O $dir && ! $dir -ef $release ]] || continue
+        mountpoint -q "$dir" && continue
+        if [[ -f $dir/.vpanel-pending ]]; then
+            candidates+=("$dir")
+            continue
+        fi
+        [[ -f $dir/vpanel-api && -f $dir/web/node && -f $dir/web/server.js ]] || continue
+        candidates+=("$dir")
+
+        # Prefer the prior active release, even after a manual rollback.
+        if [[ -z $newest || $dir == "$previous" ||
+              ( $newest != "$previous" && $dir -nt $newest ) ]]; then
+            second=$newest
+            newest=$dir
+        elif [[ -z $second || $dir -nt $second ]]; then
+            second=$dir
+        fi
+    done
+
+    for dir in "${candidates[@]}"; do
+        [[ $dir != "$newest" && $dir != "$second" ]] || continue
+        if rm -rf --one-file-system -- "$dir"; then
+            printf 'Removed old release %s\n' "$dir"
+        else
+            printf 'Could not remove old release %s\n' "$dir" >&2
+        fi
+    done
 }
 
 frontend_port() {
@@ -211,7 +262,7 @@ main() {
     exec 9>/run/vpanel-install.lock
     flock -n 9 || fail 'Another vPanel installation is in progress.'
     [[ ! -L $prefix && ! -L /etc/vpanel && ! -L $config ]] || fail 'Unexpected symlink in installation paths.'
-    local unit
+    local unit previous=''
     for unit in "${services[@]}"; do
         if [[ -e $units/$unit || -L $units/$unit ]]; then
             if [[ -L $units/$unit ]] || ! grep -Fxq '# Managed by the vPanel installer' "$units/$unit"; then
@@ -221,6 +272,7 @@ main() {
     done
     if [[ -e $prefix/current || -L $prefix/current ]]; then
         [[ -L $prefix/current && -f $config ]] || fail 'Restore the original installation and .env before upgrading.'
+        previous=$(readlink -f "$prefix/current")
         if ! $replace; then
             $interactive || fail 'Use --update to upgrade.'
             confirm 'Replace both services and keep the existing configuration?' || fail 'Upgrade cancelled.'
@@ -250,6 +302,7 @@ main() {
         systemctl enable "${services[@]}"
         start_service vpanel-api.service http://127.0.0.1:22016/v1/ready
         start_service vpanel-web.service "http://127.0.0.1:$port/login"
+        prune_releases "$previous"
         printf 'vPanel is ready. API 127.0.0.1:22016, frontend 127.0.0.1:%s.\n' "$port"
     else
         echo 'To start both services, run systemctl enable --now vpanel-api vpanel-web.'
