@@ -73,6 +73,10 @@ impl Bitfield {
         self.0 |= &permissions.0;
     }
 
+    pub fn intersect(&mut self, mask: &Self) {
+        self.0 &= &mask.0;
+    }
+
     pub fn exclude(&mut self, mask: &Self) {
         self.0 -= &self.0 & &mask.0;
     }

@@ -7,7 +7,7 @@ use crate::{
     },
     permissions::{Bitfield, Permission, workspaces as grants},
     services::{
-        access,
+        access::{self, Actor},
         context::{Change, Error, ServiceContext},
         sessions::Principal,
     },
@@ -57,17 +57,20 @@ fn parse(value: &str) -> Result<Bitfield, Error> {
 }
 
 impl Workspace {
-    fn new(row: workspaces::Workspace, user: i64) -> Result<Self, Error> {
+    fn new(row: workspaces::Workspace, actor: &Actor) -> Result<Self, Error> {
+        let user = actor.principal.user_id;
         let is_owner = row.owner_id == user;
-        let permissions = if is_owner {
-            grants::all()
-        } else {
-            parse(
+        // Instance restrictions never remove membership-management capabilities.
+        let mut permissions = grants::management();
+        permissions.include(&actor.access.effective_instances);
+        if !is_owner {
+            let membership = parse(
                 row.permissions
                     .as_deref()
                     .ok_or(Error::NotFound("Workspace not found"))?,
-            )?
-        };
+            )?;
+            permissions.intersect(&membership);
+        }
         Ok(Self {
             id: row.id.to_string(),
             name: row.name,
@@ -94,11 +97,11 @@ impl WorkspaceService {
         Self { context }
     }
 
-    pub async fn list(&self, user: i64) -> Result<Vec<Workspace>, Error> {
-        workspaces::visible(self.context.pool(), user, None)
+    pub async fn list(&self, actor: &Actor) -> Result<Vec<Workspace>, Error> {
+        workspaces::visible(self.context.pool(), actor.principal.user_id, None)
             .await?
             .into_iter()
-            .map(|w| Workspace::new(w, user))
+            .map(|w| Workspace::new(w, actor))
             .collect()
     }
 
@@ -112,18 +115,23 @@ impl WorkspaceService {
         Ok(workspaces::lookup(self.context.pool(), q).await?)
     }
 
-    async fn workspace(tx: &mut Transaction<'_>, user: i64, id: i64) -> Result<Workspace, Error> {
-        let row = workspaces::visible(&mut **tx, user, Some(id))
+    async fn workspace(
+        tx: &mut Transaction<'_>,
+        actor: &Actor,
+        id: i64,
+    ) -> Result<Workspace, Error> {
+        let row = workspaces::visible(&mut **tx, actor.principal.user_id, Some(id))
             .await?
             .into_iter()
             .next()
             .ok_or(Error::NotFound("Workspace not found"))?;
-        Workspace::new(row, user)
+        Workspace::new(row, actor)
     }
 
-    pub async fn details(&self, user: i64, id: i64) -> Result<Details, Error> {
+    pub async fn details(&self, actor: &Actor, id: i64) -> Result<Details, Error> {
+        let user = actor.principal.user_id;
         let mut tx = self.context.pool().begin().await?;
-        let workspace = Self::workspace(&mut tx, user, id).await?;
+        let workspace = Self::workspace(&mut tx, actor, id).await?;
         let mut details = Details {
             grantable: workspace.delegation_limit(&mut tx, id, user).await?,
             workspace,
@@ -137,7 +145,12 @@ impl WorkspaceService {
                 details.members.retain(|m| m.accepted_at.is_some());
             }
         }
-        if permissions.contains_bit(grants::OVERRIDES) {
+        if permissions.contains_bit(grants::OVERRIDES)
+            && actor
+                .access
+                .effective_instances
+                .contains(Permission::InstancesView)
+        {
             // Only expose exceptions for instances visible to the editor.
             details.overrides = members::visible_overrides(&mut tx, id, user).await?;
         }
@@ -151,7 +164,7 @@ impl WorkspaceService {
         actor.require(Permission::WorkspacesCreate)?;
         let id = self.context.next_id()?;
         workspaces::create(&mut tx, id, principal.user_id, name).await?;
-        let workspace = Self::workspace(&mut tx, principal.user_id, id).await?;
+        let workspace = Self::workspace(&mut tx, &actor, id).await?;
         self.finish(tx, principal, id, "workspace.created", json!({}))
             .await?;
         Ok(workspace)
@@ -159,8 +172,8 @@ impl WorkspaceService {
 
     pub async fn rename(&self, principal: &Principal, id: i64, input: &str) -> Result<(), Error> {
         let name = name(input)?;
-        let (mut tx, _) = self.context.authorized(principal).await?;
-        Self::workspace(&mut tx, principal.user_id, id)
+        let (mut tx, actor) = self.context.authorized(principal).await?;
+        Self::workspace(&mut tx, &actor, id)
             .await?
             .require(grants::RENAME)?;
         workspaces::rename(&mut tx, id, name).await?;
@@ -169,11 +182,8 @@ impl WorkspaceService {
     }
 
     pub async fn delete(&self, principal: &Principal, id: i64) -> Result<(), Error> {
-        let (mut tx, _) = self.context.authorized(principal).await?;
-        if !Self::workspace(&mut tx, principal.user_id, id)
-            .await?
-            .is_owner
-        {
+        let (mut tx, actor) = self.context.authorized(principal).await?;
+        if !Self::workspace(&mut tx, &actor, id).await?.is_owner {
             return Err(access::Error::Forbidden("Only the owner can delete a workspace").into());
         }
         if !workspaces::delete(&mut tx, id).await? {

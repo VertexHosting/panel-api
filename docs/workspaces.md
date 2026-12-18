@@ -1,8 +1,9 @@
 # Workspaces
 
 An instance can belong directly to a user or to one workspace. Administrators
-can also keep it unassigned. Each workspace has one owner with full customer
-access. Members start with the permissions on their accepted invitation.
+can also keep it unassigned. Each owner manages their workspace and gets the
+instance actions granted by their roles under **Own & shared**. Members also
+need workspace grants, starting with their accepted invitation.
 
 ## Managing access
 
@@ -42,17 +43,24 @@ string for visibility and metrics with `((1n << 112n) | (1n << 137n)).toString()
 | Bits | Actions in bit order |
 | --- | --- |
 | 112 | View instances and status |
+| 116 | Permanently delete instances |
 | 117–118 | Start, stop |
+| 121–122 | View installer output, reinstall as guest root |
 | 123–125 | Run commands, use terminal, follow logs |
 | 126–127 | View vNode Agent health, manage vNode Agent |
 | 128–131 | View apps and environment, manage apps, control processes, access app consoles |
 | 132–134 | Read files, write files, view networking |
 | 137 | Read metrics |
 | 139 | Rename instances |
+| 140–143 | Use and manage instance menus, use and manage application menus |
 | 160–165 | Rename the workspace, view members, invite or revoke invitations, edit permissions, remove members, edit instance overrides |
 
 Base permissions apply to all current and future instances. For each guest,
 apply explicit allows, then remove explicit denies. Omitted bits inherit.
+Only keep actions that the member's roles also grant under **Own & shared**.
+Changing roles preserves the stored workspace grants and overrides. Restoring
+a role can make them effective again. Workspace management bits 160–165
+remain independent of both role bitfields.
 The two masks must be disjoint and can only contain guest actions. Denying
 visibility hides the entire guest. Agent, application and file changes require
 their corresponding read permission. Managing members requires member visibility.

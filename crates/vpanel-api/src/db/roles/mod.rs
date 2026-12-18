@@ -15,6 +15,7 @@ pub struct Role {
     pub kind: String,
     pub position: i32,
     pub permissions: String,
+    pub instance_permissions: String,
     pub created_by: Option<i64>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -26,7 +27,8 @@ pub async fn list<'e>(
     sqlx::query_as(
         r#"
         SELECT id, name, description, color_hex, kind, position,
-            permissions::text AS permissions, created_by, created_at, updated_at
+            permissions::text AS permissions, instance_permissions::text AS instance_permissions,
+            created_by, created_at, updated_at
         FROM roles ORDER BY position
         "#,
     )
@@ -41,7 +43,8 @@ pub async fn get<'e>(
     sqlx::query_as(
         r#"
         SELECT id, name, description, color_hex, kind, position,
-            permissions::text AS permissions, created_by, created_at, updated_at
+            permissions::text AS permissions, instance_permissions::text AS instance_permissions,
+            created_by, created_at, updated_at
         FROM roles WHERE id = $1
         "#,
     )
@@ -57,7 +60,8 @@ pub async fn for_member<'e>(
     sqlx::query_as(
         r#"
         SELECT id, name, description, color_hex, kind, position,
-            permissions::text AS permissions, created_by, created_at, updated_at
+            permissions::text AS permissions, instance_permissions::text AS instance_permissions,
+            created_by, created_at, updated_at
         FROM roles
         WHERE kind = 'everyone' OR EXISTS (
             SELECT 1 FROM user_roles WHERE user_id = $1 AND role_id = roles.id

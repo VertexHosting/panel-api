@@ -74,7 +74,11 @@ impl UserService {
         let target = MemberAccess::from_roles(id, db::roles::for_member(&self.pool, id).await?)?;
         let below = actor.ensure_below(target.highest_position).is_ok();
         Ok(Details {
-            can_manage: below && actor.ensure_grantable(&target.effective).is_ok(),
+            can_manage: below
+                && actor.ensure_grantable(&target.effective).is_ok()
+                && actor
+                    .ensure_instance_grantable(&target.granted_instances)
+                    .is_ok(),
             can_manage_roles: account.acc_disabled_at.is_none()
                 && (below || id == actor.principal.user_id),
             account,
@@ -100,6 +104,7 @@ impl UserService {
         let target = MemberAccess::from_roles(id, db::roles::for_member(&mut *tx, id).await?)?;
         actor.ensure_below(target.highest_position)?;
         actor.ensure_grantable(&target.effective)?;
+        actor.ensure_instance_grantable(&target.granted_instances)?;
         Ok((tx, user))
     }
 

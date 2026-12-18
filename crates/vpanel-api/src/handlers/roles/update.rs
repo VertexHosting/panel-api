@@ -23,6 +23,7 @@ pub struct Input {
     #[serde(default)]
     color_hex: Patch<String>,
     permissions: Option<Bitfield>,
+    instance_permissions: Option<Bitfield>,
 }
 
 #[derive(Deserialize)]
@@ -48,6 +49,7 @@ pub async fn update(
                 description: input.description,
                 color_hex: input.color_hex,
                 permissions: input.permissions,
+                instance_permissions: input.instance_permissions,
             },
         )
         .await?;

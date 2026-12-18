@@ -37,6 +37,16 @@ pub enum Scope {
 impl Scope {
     pub fn viewer(self, actor: &Actor) -> Result<Viewer, Error> {
         if self == Self::Workspace {
+            if !actor
+                .access
+                .effective_instances
+                .contains(Permission::InstancesView)
+            {
+                return Err(crate::services::access::Error::Forbidden(
+                    "Missing instance visibility",
+                )
+                .into());
+            }
             return Ok(Viewer::Workspace(actor.principal.user_id));
         }
         actor.require(Permission::AdminAccess)?;
@@ -45,9 +55,11 @@ impl Scope {
     }
 }
 
-fn guest_grants(row: &Instance, user: i64) -> Result<Bitfield, Error> {
+fn guest_grants(row: &Instance, actor: &Actor) -> Result<Bitfield, Error> {
+    let user = actor.principal.user_id;
+    let ceiling = &actor.access.effective_instances;
     if row.owner_id == Some(user) || row.workspace_owner == Some(user) {
-        return Ok(workspaces::guest());
+        return Ok(ceiling.clone());
     }
 
     let read = |field: &Option<String>| -> Result<Bitfield, Error> {
@@ -57,11 +69,14 @@ fn guest_grants(row: &Instance, user: i64) -> Result<Bitfield, Error> {
             .parse()
             .map_err(|e| crate::services::access::Error::StoredPermissions(e).into())
     };
-    Ok(workspaces::effective(
+    let mut grants = workspaces::effective(
         &read(&row.permissions)?,
         &read(&row.allowed)?,
         &read(&row.denied)?,
-    ))
+    );
+    // An override can add a workspace grant, never exceed the member's role.
+    grants.intersect(ceiling);
+    Ok(grants)
 }
 
 fn require_port_access(actor: &Actor) -> Result<(), Error> {
@@ -85,7 +100,7 @@ fn authorize(
         Scope::Admin => actor.require(permission)?,
         Scope::Workspace => {
             check_maintenance(scope, row)?;
-            if !guest_grants(row, actor.principal.user_id)?.contains(permission) {
+            if !guest_grants(row, actor)?.contains(permission) {
                 return Err(crate::services::access::Error::Forbidden(
                     "Missing instance permission",
                 )
@@ -123,10 +138,11 @@ struct AdminInfo {
 }
 
 impl Summary {
-    pub fn new(row: Instance, scope: Scope, user: i64) -> Result<Self, Error> {
+    pub fn new(row: Instance, scope: Scope, actor: &Actor) -> Result<Self, Error> {
+        let user = actor.principal.user_id;
         Ok(Self {
             permissions: if scope == Scope::Workspace {
-                Some(guest_grants(&row, user)?)
+                Some(guest_grants(&row, actor)?)
             } else {
                 None
             },
@@ -146,9 +162,13 @@ impl Summary {
                 owner_id: row.owner_id.map(|x| x.to_string()),
                 username: row.username,
                 owner_name: row.owner_name,
-                can_view_workspace: row.owner_id == Some(user)
-                    || row.workspace_owner == Some(user)
-                    || row.permissions.is_some(),
+                can_view_workspace: actor
+                    .access
+                    .effective_instances
+                    .contains(Permission::InstancesView)
+                    && (row.owner_id == Some(user)
+                        || row.workspace_owner == Some(user)
+                        || row.permissions.is_some()),
             }),
         })
     }
@@ -167,6 +187,18 @@ impl VNodeService {
         scope: Scope,
         filter: Filter,
     ) -> Result<Page, Error> {
+        if scope == Scope::Workspace
+            && !actor
+                .access
+                .effective_instances
+                .contains(Permission::InstancesView)
+        {
+            return Ok(Page {
+                instances: Vec::new(),
+                next_cursor: None,
+            });
+        }
+
         let viewer = scope.viewer(actor)?;
         let mut rows = instances::list(self.context.pool(), viewer, filter).await?;
         let more = rows.len() > 100;
@@ -175,7 +207,7 @@ impl VNodeService {
             next_cursor: rows.last().filter(|_| more).map(|row| row.id.to_string()),
             instances: rows
                 .into_iter()
-                .map(|row| Summary::new(row, scope, actor.principal.user_id))
+                .map(|row| Summary::new(row, scope, actor))
                 .collect::<Result<_, _>>()?,
         })
     }
@@ -185,6 +217,11 @@ impl VNodeService {
         instances::get(self.context.pool(), id, viewer)
             .await?
             .ok_or(Error::NotFound("Instance not found"))
+    }
+
+    pub async fn check_reinstall(&self, actor: &Actor, scope: Scope, id: i64) -> Result<(), Error> {
+        let row = self.instance(actor, scope, id).await?;
+        authorize(actor, scope, &row, Permission::InstancesReinstall)
     }
 
     // Recheck the session, roles and assignment together before dispatch. Do not

@@ -169,6 +169,7 @@ pub struct Definition {
 #[derive(Serialize)]
 pub struct Output {
     pub bit: u16,
+    pub instance_scoped: bool,
     pub value: Bitfield,
     pub name: &'static str,
     pub description: &'static str,
@@ -180,6 +181,7 @@ impl Definition {
     pub fn output(&self) -> Output {
         Output {
             bit: self.permission as u16,
+            instance_scoped: super::workspaces::supports(self.permission),
             value: Bitfield::flag(self.permission),
             name: self.name,
             description: self.description,

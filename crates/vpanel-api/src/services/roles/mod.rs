@@ -114,5 +114,6 @@ fn ensure_manageable(actor: &Actor, role: &Role) -> Result<(), Error> {
     }
 
     actor.ensure_below(role.position)?;
-    actor.ensure_grantable(&role.permissions)
+    actor.ensure_grantable(&role.permissions)?;
+    actor.ensure_instance_grantable(&role.instance_permissions)
 }

@@ -4,7 +4,8 @@ vPanel gives each instance a snowflake ID and stores the pair of vNode ID and
 remote instance ID. Use the panel ID as a decimal string in panel URLs. All
 routes below start with `/v1` and require a panel session. The node credential
 stays on the API server. Administrative routes also require `admin.access`.
-Customer routes under `/me/instances` use the instance's ownership and workspace grants.
+Customer routes under `/me/instances` require [Own & shared](permissions.md#instances)
+visibility and the action grant. Workspace members also need access on that guest.
 
 ## Inventory and access
 
@@ -26,7 +27,9 @@ Switching views keeps the same session and uses the destination's permissions.
 | DELETE /instances/{id}/registration | instances.view, instances.forget |
 | GET /me/instances or /me/instances/{id} | Personal owner, workspace owner or member with instance visibility |
 | PUT /me/instances/{id} | Personal or workspace owner moving between their own destinations |
-| PUT /me/instances/{id}/name | Personal or workspace owner, or a member with permission to view and rename this instance |
+| PUT /me/instances/{id}/name | View and rename |
+| DELETE /me/instances/{id} | View and delete |
+| POST /me/instances/{id}/blueprints/inspect | View and reinstall to preview an uploaded package |
 
 List pages hold 100 entries. Pass the returned `next_cursor` as `before`.
 Admins can filter by `vnode_id`. For import, take the remote ID from
@@ -271,9 +274,8 @@ code on failure. A failed getter leaves other controls usable.
 
 Append these suffixes to `/instances/{id}` for administration. All admin
 operations require `instances.view` plus the indicated `instances.*` grant.
-Personal and workspace owners can call all customer operations at
-`/me/instances/{id}` while the node is outside maintenance. Workspace members
-need visibility and the corresponding grant on that guest. Advanced is a browser display preference.
+The Workspace column shows which operations support customer grants at
+`/me/instances/{id}` while the node is outside maintenance. Advanced is a browser display preference.
 Turning it off leaves guest access unchanged.
 
 | Method and suffix | Grant | Workspace |
@@ -282,7 +284,7 @@ Turning it off leaves guest access unchanged.
 | GET /details, PATCH /resources | details, resources respectively | No |
 | POST /start, /stop | start, stop respectively | Yes |
 | POST /restart | start and stop | Yes |
-| GET /provisioning, POST /reinstall | provisioning, reinstall respectively | No |
+| GET /provisioning, POST /reinstall | provisioning, reinstall respectively | Yes |
 | POST /exec | exec | Yes |
 | WS /terminal, /logs | terminal, logs respectively | Yes |
 | GET /agent | agent_view | Yes |

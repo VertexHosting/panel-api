@@ -1,6 +1,6 @@
 # Give access to just one instance
 
-Workspace permissions apply to current and future instances. An override changes one member’s access on one instance.
+Workspace permissions apply to current and future instances. An override changes one member’s access on one instance. Their panel roles must also allow the action, even when you select **Allow**.
 
 ## Let someone monitor a single machine
 

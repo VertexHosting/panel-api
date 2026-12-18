@@ -12,6 +12,7 @@ pub struct Input {
     pub description: Patch<String>,
     pub color_hex: Patch<String>,
     pub permissions: Option<Bitfield>,
+    pub instance_permissions: Option<Bitfield>,
 }
 
 impl RoleService {
@@ -24,7 +25,8 @@ impl RoleService {
         let metadata_changed =
             input.name.is_some() || input.description.changed() || input.color_hex.changed();
 
-        if !metadata_changed && input.permissions.is_none() {
+        if !metadata_changed && input.permissions.is_none() && input.instance_permissions.is_none()
+        {
             return Err(Error::Validation(
                 "Provide at least one role field to update",
             ));
@@ -66,6 +68,15 @@ impl RoleService {
             None => role.permissions.clone(),
         };
 
+        let instance_permissions = match input.instance_permissions {
+            Some(permissions) => {
+                actor.require(Permission::RolesUpdatePermissions)?;
+                actor.ensure_instance_grantable(&permissions)?;
+                permissions
+            }
+            None => role.instance_permissions.clone(),
+        };
+
         let name = match input.name {
             Some(name) => validation::name(&name)?,
             None => role.name.clone(),
@@ -83,18 +94,37 @@ impl RoleService {
                 description: description.as_deref(),
                 color_hex: color.as_deref(),
                 permissions: &permissions.to_string(),
+                instance_permissions: &instance_permissions.to_string(),
             },
         )
         .await?;
 
-        self.record(&mut transaction, Change {
-            actor_id: Some(principal.user_id), target_user_id: None, role_id: Some(id),
-            action: "role.updated",
-            metadata: json!({
-                "before": {"name": role.name, "description": role.description, "color_hex": role.color_hex, "permissions": role.permissions},
-                "after": {"name": name, "description": description, "color_hex": color, "permissions": permissions},
-            }),
-        }).await?;
+        self.record(
+            &mut transaction,
+            Change {
+                actor_id: Some(principal.user_id),
+                target_user_id: None,
+                role_id: Some(id),
+                action: "role.updated",
+                metadata: json!({
+                    "before": {
+                        "name": role.name,
+                        "description": role.description,
+                        "color_hex": role.color_hex,
+                        "permissions": role.permissions,
+                        "instance_permissions": role.instance_permissions,
+                    },
+                    "after": {
+                        "name": name,
+                        "description": description,
+                        "color_hex": color,
+                        "permissions": permissions,
+                        "instance_permissions": instance_permissions,
+                    },
+                }),
+            },
+        )
+        .await?;
 
         let role = self.role_in(&mut transaction, id).await?;
         transaction.commit().await?;
@@ -111,10 +141,22 @@ impl RoleService {
 
         mutations::delete(&mut transaction, id, role.position).await?;
 
-        self.record(&mut transaction, Change {
-            actor_id: Some(principal.user_id), target_user_id: None, role_id: Some(id),
-            action: "role.deleted", metadata: json!({"name": role.name, "position": role.position, "permissions": role.permissions}),
-        }).await?;
+        self.record(
+            &mut transaction,
+            Change {
+                actor_id: Some(principal.user_id),
+                target_user_id: None,
+                role_id: Some(id),
+                action: "role.deleted",
+                metadata: json!({
+                    "name": role.name,
+                    "position": role.position,
+                    "permissions": role.permissions,
+                    "instance_permissions": role.instance_permissions,
+                }),
+            },
+        )
+        .await?;
 
         transaction.commit().await?;
 

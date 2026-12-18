@@ -16,7 +16,7 @@ use axum::{
     Extension,
     extract::{FromRequest, FromRequestParts, Path, Query, Request, State, WebSocketUpgrade},
     http::Method,
-    response::Response,
+    response::{IntoResponse, Response},
 };
 use serde::Deserialize;
 
@@ -94,11 +94,7 @@ pub async fn get(
     SnowflakePath(id): SnowflakePath,
 ) -> Result<ApiResponse<Summary>, ApiError> {
     let row = state.services.vnodes.instance(&actor, scope, id).await?;
-    Ok(ApiResponse::ok(Summary::new(
-        row,
-        scope,
-        actor.principal.user_id,
-    )?))
+    Ok(ApiResponse::ok(Summary::new(row, scope, &actor)?))
 }
 
 pub async fn create(
@@ -223,15 +219,17 @@ pub async fn request(
         .map_err(|_| ApiError::Internal)?;
     }
 
+    if scope == Scope::Workspace && path == "blueprints/inspect" && request.method() == Method::POST
+    {
+        service.check_reinstall(&actor, scope, id).await?;
+        return Ok(blueprint::inspect_upload(request).await?.into_response());
+    }
+
     let request = if path == "reinstall"
         && request.method() == Method::POST
         && blueprint::is_upload(&request)
     {
-        if scope != Scope::Admin {
-            return Err(ApiError::Forbidden("Administrator access required"));
-        }
-        actor.require(Permission::InstancesView)?;
-        actor.require(Permission::InstancesReinstall)?;
+        service.check_reinstall(&actor, scope, id).await?;
         let provisioning =
             blueprint::reinstall(request, &actor, &state.services.blueprints).await?;
         let body = serde_json::to_vec(&serde_json::json!({ "provisioning": provisioning }))
@@ -251,17 +249,20 @@ pub async fn favorite<const FAV: bool>(
     Member(actor): Member,
     SnowflakePath(instance_id): SnowflakePath,
 ) -> Result<ApiResponse<&'static str>, ApiError> {
-    state.services.vnodes.favorite_instance(
-        actor,
-        favorite::Input {
-            fav: FAV,
-            instance_id,
-        }
-    )
+    state
+        .services
+        .vnodes
+        .favorite_instance(
+            actor,
+            favorite::Input {
+                fav: FAV,
+                instance_id,
+            },
+        )
         .await?;
 
     match FAV {
         true => Ok(ApiResponse::ok("Instance added to favorites")),
-        false => Ok(ApiResponse::ok("Instance removed from favorites"))
+        false => Ok(ApiResponse::ok("Instance removed from favorites")),
     }
 }

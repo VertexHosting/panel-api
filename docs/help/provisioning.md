@@ -4,7 +4,7 @@ A guest can be running even when setup failed. Check the installer output before
 
 ## Locate the first failure
 
-1. Open [Instances](/admin/instances), select the guest and choose **Provisioning**.
+1. Open the instance and choose **Provisioning**. Viewing installer output and running a reinstall require separate permissions.
 2. Read the state, stage and message. While the job is queued or running, let it finish. If output is truncated, you’re seeing only the recent lines.
 3. Find the earliest relevant error. A later “file not found” may follow a failed download several lines earlier.
 

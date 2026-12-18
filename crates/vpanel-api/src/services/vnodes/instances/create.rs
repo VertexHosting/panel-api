@@ -232,6 +232,6 @@ impl VNodeService {
         if saved.is_err() {
             tracing::warn!(node,%remote,"Check vNode inventory before retrying registration");
         }
-        Summary::new(saved?, Scope::Admin, actor.principal.user_id)
+        Summary::new(saved?, Scope::Admin, &actor)
     }
 }

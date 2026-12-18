@@ -28,11 +28,7 @@ pub async fn list(
     Member(actor): Member,
 ) -> Result<ApiResponse<Vec<Workspace>>, ApiError> {
     Ok(ApiResponse::ok(
-        state
-            .services
-            .workspaces
-            .list(actor.principal.user_id)
-            .await?,
+        state.services.workspaces.list(&actor).await?,
     ))
 }
 
@@ -56,11 +52,7 @@ pub async fn details(
     SnowflakePath(id): SnowflakePath,
 ) -> Result<ApiResponse<Details>, ApiError> {
     Ok(ApiResponse::ok(
-        state
-            .services
-            .workspaces
-            .details(actor.principal.user_id, id)
-            .await?,
+        state.services.workspaces.details(&actor, id).await?,
     ))
 }
 

@@ -84,8 +84,8 @@ impl WorkspaceService {
             return Err(Error::Validation("Enter a username or email address"));
         }
         grants::validate(&permissions)?;
-        let (mut tx, _) = self.context.authorized(p).await?;
-        let workspace = Self::workspace(&mut tx, p.user_id, id).await?;
+        let (mut tx, actor) = self.context.authorized(p).await?;
+        let workspace = Self::workspace(&mut tx, &actor, id).await?;
         workspace.require(grants::INVITE)?;
         ensure_subset(
             &workspace.delegation_limit(&mut tx, id, p.user_id).await?,
@@ -158,8 +158,8 @@ impl WorkspaceService {
         permissions: Bitfield,
     ) -> Result<(), Error> {
         grants::validate(&permissions)?;
-        let (mut tx, _) = self.context.authorized(p).await?;
-        let workspace = Self::workspace(&mut tx, p.user_id, id).await?;
+        let (mut tx, actor) = self.context.authorized(p).await?;
+        let workspace = Self::workspace(&mut tx, &actor, id).await?;
         workspace.require(grants::EDIT_GRANTS)?;
         let limit = workspace
             .target(&mut tx, id, p.user_id, user, false)
@@ -184,8 +184,8 @@ impl WorkspaceService {
         user: i64,
         pending: bool,
     ) -> Result<(), Error> {
-        let (mut tx, _) = self.context.authorized(p).await?;
-        let workspace = Self::workspace(&mut tx, p.user_id, id).await?;
+        let (mut tx, actor) = self.context.authorized(p).await?;
+        let workspace = Self::workspace(&mut tx, &actor, id).await?;
         let action = if user == p.user_id && !pending {
             if workspace.is_owner {
                 return Err(Error::Conflict("The owner cannot leave a workspace"));
@@ -227,9 +227,16 @@ impl WorkspaceService {
         {
             return Err(Error::Validation("Choose one state per guest permission"));
         }
-        let (mut tx, _) = self.context.authorized(p).await?;
-        let workspace = Self::workspace(&mut tx, p.user_id, id).await?;
+        let (mut tx, actor) = self.context.authorized(p).await?;
+        let workspace = Self::workspace(&mut tx, &actor, id).await?;
         workspace.require(grants::OVERRIDES)?;
+        if !actor
+            .access
+            .effective_instances
+            .contains(Permission::InstancesView)
+        {
+            return Err(access::Error::Forbidden("Missing instance visibility").into());
+        }
         let limit = workspace
             .target(&mut tx, id, p.user_id, user, false)
             .await?;

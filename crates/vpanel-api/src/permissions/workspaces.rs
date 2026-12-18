@@ -13,7 +13,7 @@ pub const EDIT_GRANTS: u16 = 163;
 pub const REMOVE: u16 = 164;
 pub const OVERRIDES: u16 = 165;
 
-const GUEST: &[Permission] = &[
+const DEFAULT_GUEST: &[Permission] = &[
     InstancesView,
     InstancesRename,
     InstancesStart,
@@ -37,19 +37,43 @@ const GUEST: &[Permission] = &[
     InstancesFilesWrite,
 ];
 
-pub fn guest() -> Bitfield {
+// These actions require explicit grants even on an existing installation.
+const OPT_IN: &[Permission] = &[InstancesProvisioning, InstancesReinstall, InstancesDelete];
+
+pub fn supports(permission: Permission) -> bool {
+    DEFAULT_GUEST
+        .iter()
+        .chain(OPT_IN)
+        .any(|p| *p as u16 == permission as u16)
+}
+
+pub fn defaults() -> Bitfield {
     let mut mask = Bitfield::default();
-    for permission in GUEST {
+    for permission in DEFAULT_GUEST {
         mask.include(&Bitfield::flag(*permission));
+    }
+    mask
+}
+
+pub fn guest() -> Bitfield {
+    let mut mask = defaults();
+    for permission in OPT_IN {
+        mask.include(&Bitfield::flag(*permission));
+    }
+    mask
+}
+
+pub fn management() -> Bitfield {
+    let mut mask = Bitfield::default();
+    for bit in [RENAME, MEMBERS, INVITE, EDIT_GRANTS, REMOVE, OVERRIDES] {
+        mask.include(&Bitfield::from_bit(bit));
     }
     mask
 }
 
 pub fn all() -> Bitfield {
     let mut mask = guest();
-    for bit in [RENAME, MEMBERS, INVITE, EDIT_GRANTS, REMOVE, OVERRIDES] {
-        mask.include(&Bitfield::from_bit(bit));
-    }
+    mask.include(&management());
     mask
 }
 
@@ -57,7 +81,7 @@ pub fn validate(mask: &Bitfield) -> Result<(), Error> {
     if !all().contains_all(mask) {
         return Err(Error::Validation("Unknown workspace permissions"));
     }
-    if GUEST.iter().any(|flag| mask.contains(*flag)) && !mask.contains(InstancesView) {
+    if mask.intersects(&guest()) && !mask.contains(InstancesView) {
         return Err(Error::Validation(
             "Guest permissions require instance visibility",
         ));
@@ -90,17 +114,15 @@ const DEPENDENCIES: &[(Permission, Permission)] = &[
 ];
 
 pub fn effective(base: &Bitfield, allowed: &Bitfield, denied: &Bitfield) -> Bitfield {
-    let mut mask = guest();
-    let mut grants = base.clone();
-    grants.include(allowed);
-    grants.exclude(denied);
+    let mut mask = base.clone();
+    mask.include(allowed);
+    mask.exclude(denied);
+    mask.intersect(&guest());
+    normalize(mask)
+}
 
-    // Return only guest actions, never membership controls or panel grants.
-    for permission in GUEST {
-        if !grants.contains(*permission) {
-            mask.exclude(&Bitfield::flag(*permission));
-        }
-    }
+// Check dependencies after merging roles and after applying instance overrides.
+pub fn normalize(mut mask: Bitfield) -> Bitfield {
     if !mask.contains(InstancesView) {
         return Bitfield::default();
     }

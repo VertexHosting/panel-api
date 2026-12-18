@@ -20,6 +20,7 @@ pub struct GrantOutput {
     kind: Kind,
     position: i32,
     permissions: Bitfield,
+    instance_permissions: Bitfield,
 }
 
 #[derive(Serialize)]
@@ -27,6 +28,8 @@ pub struct PermissionsOutput {
     user_id: String,
     granted_permissions: Bitfield,
     effective_permissions: Bitfield,
+    granted_instance_permissions: Bitfield,
+    effective_instance_permissions: Bitfield,
     highest_position: i32,
     is_owner: bool,
     roles: Vec<GrantOutput>,
@@ -53,6 +56,8 @@ impl From<MemberAccess> for PermissionsOutput {
             user_id: access.user_id.to_string(),
             granted_permissions: access.granted,
             effective_permissions: access.effective,
+            granted_instance_permissions: access.granted_instances,
+            effective_instance_permissions: access.effective_instances,
             highest_position: access.highest_position,
             is_owner: access.is_owner,
             roles: access.roles.into_iter().map(GrantOutput::from).collect(),
@@ -67,6 +72,7 @@ impl From<Grant> for GrantOutput {
             kind: grant.kind,
             position: grant.position,
             permissions: grant.permissions,
+            instance_permissions: grant.instance_permissions,
         }
     }
 }

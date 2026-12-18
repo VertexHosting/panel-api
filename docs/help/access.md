@@ -16,7 +16,7 @@ This choice is saved for your account in this browser. Check it again on a diffe
 
 ## Ask for the right permission
 
-For a shared instance, look under **Your access** on its Overview. Here are a few common combinations.
+Your panel roles determine what you can do on your own instances. On a shared instance, you also need permission from the workspace. A workspace owner can check your member permissions and overrides.
 
 - A stopped instance shows **Start**. A running instance shows **Stop** and **Restart**. Restarting requires both permissions.
 - A live app console needs **View apps and environment** and **Use application consoles**. Starting the app also needs **Control processes**.

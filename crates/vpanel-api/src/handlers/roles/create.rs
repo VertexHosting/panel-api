@@ -17,6 +17,8 @@ pub struct Input {
     color_hex: Option<String>,
     #[serde(default)]
     permissions: Bitfield,
+    #[serde(default)]
+    instance_permissions: Bitfield,
     position: Option<i32>,
 }
 
@@ -35,6 +37,7 @@ pub async fn create(
                 description: input.description,
                 color_hex: input.color_hex,
                 permissions: input.permissions,
+                instance_permissions: input.instance_permissions,
                 position: input.position,
             },
         )

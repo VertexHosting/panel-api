@@ -8,6 +8,7 @@ pub struct NewRole<'a> {
     pub kind: &'a str,
     pub position: i32,
     pub permissions: &'a str,
+    pub instance_permissions: &'a str,
     pub created_by: Option<i64>,
 }
 
@@ -16,6 +17,7 @@ pub struct UpdateRole<'a> {
     pub description: Option<&'a str>,
     pub color_hex: Option<&'a str>,
     pub permissions: &'a str,
+    pub instance_permissions: &'a str,
 }
 
 pub async fn create(
@@ -24,8 +26,8 @@ pub async fn create(
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         r#"
-        INSERT INTO roles (id, name, description, color_hex, kind, position, permissions, created_by)
-        VALUES ($1, $2, $3, $4, $5, $6, $7::text::numeric, $8)
+        INSERT INTO roles (id, name, description, color_hex, kind, position, permissions, instance_permissions, created_by)
+        VALUES ($1, $2, $3, $4, $5, $6, $7::text::numeric, $8::text::numeric, $9)
         "#,
     )
     .bind(input.id)
@@ -35,6 +37,7 @@ pub async fn create(
     .bind(input.kind)
     .bind(input.position)
     .bind(input.permissions)
+    .bind(input.instance_permissions)
     .bind(input.created_by)
     .execute(&mut **transaction)
     .await?;
@@ -64,7 +67,8 @@ pub async fn update(
     sqlx::query(
         r#"
         UPDATE roles SET name = $2, description = $3, color_hex = $4,
-            permissions = $5::text::numeric, updated_at = NOW()
+            permissions = $5::text::numeric, instance_permissions = $6::text::numeric,
+            updated_at = NOW()
         WHERE id = $1
         "#,
     )
@@ -73,6 +77,7 @@ pub async fn update(
     .bind(input.description)
     .bind(input.color_hex)
     .bind(input.permissions)
+    .bind(input.instance_permissions)
     .execute(&mut **transaction)
     .await?;
 

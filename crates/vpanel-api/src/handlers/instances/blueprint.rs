@@ -1,6 +1,8 @@
 use crate::{
     extractors::permissions::Member,
-    permissions::Permission::{BlueprintsUse, BlueprintsView, InstancesReinstall, InstancesView},
+    permissions::Permission::{
+        AdminAccess, BlueprintsUse, BlueprintsView, InstancesReinstall, InstancesView,
+    },
     response::{ApiError, ApiResponse},
     services::{
         access::Actor,
@@ -104,6 +106,7 @@ async fn read(request: Request, mode: Mode<'_>) -> Result<Upload, ApiError> {
                 let Mode::Install(actor, library) = mode else {
                     return Err(ApiError::BadRequest("Upload a .vbp file"));
                 };
+                actor.require(AdminAccess)?;
                 actor.require(BlueprintsView)?;
                 actor.require(BlueprintsUse)?;
                 let id = field
@@ -182,6 +185,10 @@ pub async fn inspect(
 ) -> Result<ApiResponse<Value>, ApiError> {
     actor.require(InstancesView)?;
     actor.require(InstancesReinstall)?;
+    inspect_upload(request).await
+}
+
+pub(super) async fn inspect_upload(request: Request) -> Result<ApiResponse<Value>, ApiError> {
     process(request, Mode::Inspect, |upload| {
         Ok(ApiResponse::ok(blueprint::inspect(&upload.archive)?))
     })

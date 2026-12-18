@@ -23,61 +23,54 @@ use std::time::Duration;
 
 struct Operation {
     permission: Permission,
-    workspace: bool,
     event: &'static str,
 }
 
 fn operation(method: &Method, path: &str) -> Result<Operation, ApiError> {
     let parts: Vec<_> = path.split('/').collect();
-    let (permission, workspace, event) = match (method.as_str(), parts.as_slice()) {
-        ("GET", ["status"]) => (InstancesView, true, "status"),
-        ("GET", ["details"]) => (InstancesDetails, false, "details"),
-        ("GET", ["stats"]) => (InstancesStats, true, "stats"),
-        ("POST", ["start"]) => (InstancesStart, true, "instance.start_requested"),
-        ("POST", ["stop"]) => (InstancesStop, true, "instance.stop_requested"),
-        ("DELETE", [""]) => (InstancesDelete, false, "instance.delete_requested"),
-        ("DELETE", ["registration"]) => (InstancesForget, false, "instance.unregister_requested"),
-        ("PATCH", ["resources"]) => (InstancesResources, false, "instance.resize_requested"),
-        ("GET", ["provisioning"]) => (InstancesProvisioning, false, "provisioning"),
-        ("POST", ["reinstall"]) => (InstancesReinstall, false, "instance.reinstall_requested"),
-        ("POST", ["exec"]) => (InstancesExec, true, "instance.exec_requested"),
-        ("GET", ["agent"]) => (InstancesAgentView, true, "agent"),
-        ("POST", ["agent", "install" | "update" | "repair"]) | ("DELETE", ["agent"]) => (
-            InstancesAgentManage,
-            true,
-            "instance.agent_change_requested",
-        ),
-        ("GET", ["applications"]) => (InstancesAppsView, true, "apps"),
-        ("GET", ["applications", id]) if valid_id(id) => (InstancesAppsView, true, "app"),
-        ("POST", ["applications"]) => (InstancesAppsManage, true, "instance.app_create_requested"),
+    let (permission, event) = match (method.as_str(), parts.as_slice()) {
+        ("GET", ["status"]) => (InstancesView, "status"),
+        ("GET", ["details"]) => (InstancesDetails, "details"),
+        ("GET", ["stats"]) => (InstancesStats, "stats"),
+        ("POST", ["start"]) => (InstancesStart, "instance.start_requested"),
+        ("POST", ["stop"]) => (InstancesStop, "instance.stop_requested"),
+        ("DELETE", [""]) => (InstancesDelete, "instance.delete_requested"),
+        ("DELETE", ["registration"]) => (InstancesForget, "instance.unregister_requested"),
+        ("PATCH", ["resources"]) => (InstancesResources, "instance.resize_requested"),
+        ("GET", ["provisioning"]) => (InstancesProvisioning, "provisioning"),
+        ("POST", ["reinstall"]) => (InstancesReinstall, "instance.reinstall_requested"),
+        ("POST", ["exec"]) => (InstancesExec, "instance.exec_requested"),
+        ("GET", ["agent"]) => (InstancesAgentView, "agent"),
+        ("POST", ["agent", "install" | "update" | "repair"]) | ("DELETE", ["agent"]) => {
+            (InstancesAgentManage, "instance.agent_change_requested")
+        }
+        ("GET", ["applications"]) => (InstancesAppsView, "apps"),
+        ("GET", ["applications", id]) if valid_id(id) => (InstancesAppsView, "app"),
+        ("POST", ["applications"]) => (InstancesAppsManage, "instance.app_create_requested"),
         ("PUT" | "DELETE", ["applications", id]) if valid_id(id) => {
-            (InstancesAppsManage, true, "instance.app_change_requested")
+            (InstancesAppsManage, "instance.app_change_requested")
         }
         ("POST", ["applications", id, "start" | "stop" | "restart" | "kill"]) if valid_id(id) => {
-            (InstancesAppsPower, true, "instance.app_power_requested")
+            (InstancesAppsPower, "instance.app_power_requested")
         }
-        ("GET", ["files"] | ["files", "download" | "text"]) => (InstancesFilesRead, true, "files"),
+        ("GET", ["files"] | ["files", "download" | "text"]) => (InstancesFilesRead, "files"),
         ("POST", ["files"]) | ("PUT", ["files", "upload" | "text"]) => {
-            (InstancesFilesWrite, true, "instance.file_change_requested")
+            (InstancesFilesWrite, "instance.file_change_requested")
         }
-        ("GET", ["networking"]) => (InstancesNetworking, true, "networking"),
+        ("GET", ["networking"]) => (InstancesNetworking, "networking"),
         ("POST", ["networking", "interfaces"]) => {
-            (InstancesInterfaces, false, "instance.attach_requested")
+            (InstancesInterfaces, "instance.attach_requested")
         }
-        ("POST", ["networking", "ports"]) => (InstancesPorts, false, "instance.forward_requested"),
+        ("POST", ["networking", "ports"]) => (InstancesPorts, "instance.forward_requested"),
         ("DELETE", ["networking", "interfaces", name]) if valid_name(name) => {
-            (InstancesInterfaces, false, "instance.detach_requested")
+            (InstancesInterfaces, "instance.detach_requested")
         }
         ("DELETE", ["networking", "ports", name]) if valid_name(name) => {
-            (InstancesPorts, false, "instance.release_requested")
+            (InstancesPorts, "instance.release_requested")
         }
         _ => return Err(ApiError::NotFound),
     };
-    Ok(Operation {
-        permission,
-        workspace,
-        event,
-    })
+    Ok(Operation { permission, event })
 }
 
 fn valid_name(name: &str) -> bool {
@@ -117,7 +110,7 @@ impl VNodeService {
     ) -> Result<Response, ApiError> {
         let method = request.method().clone();
         let op = operation(&method, &path)?;
-        if scope == Scope::Workspace && !op.workspace {
+        if scope == Scope::Workspace && !crate::permissions::workspaces::supports(op.permission) {
             return Err(ApiError::Forbidden("Administrator access required"));
         }
         let reading = method == Method::GET;

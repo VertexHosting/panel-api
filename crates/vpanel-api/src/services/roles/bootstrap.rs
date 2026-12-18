@@ -5,7 +5,7 @@ use crate::{
         auth::users,
         roles::{self, membership, mutations},
     },
-    permissions::{Bitfield, Permission},
+    permissions::{Bitfield, Permission, workspaces},
 };
 use serde_json::json;
 
@@ -33,14 +33,21 @@ impl RoleService {
         }
 
         // System roles are created together so the deferred layout constraint is satisfied.
-        for (name, kind, position, permissions) in [
+        for (name, kind, position, permissions, instance_permissions) in [
             (
                 "Owner",
                 "owner",
                 0,
                 Bitfield::flag(Permission::Administrator),
+                Bitfield::default(),
             ),
-            ("@everyone", "everyone", 1, Bitfield::everyone()),
+            (
+                "@everyone",
+                "everyone",
+                1,
+                Bitfield::everyone(),
+                workspaces::defaults(),
+            ),
         ] {
             mutations::create(
                 &mut transaction,
@@ -52,6 +59,7 @@ impl RoleService {
                     kind,
                     position,
                     permissions: &permissions.to_string(),
+                    instance_permissions: &instance_permissions.to_string(),
                     created_by: None,
                 },
             )

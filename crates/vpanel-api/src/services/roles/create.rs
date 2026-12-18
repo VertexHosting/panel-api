@@ -11,6 +11,7 @@ pub struct Input {
     pub description: Option<String>,
     pub color_hex: Option<String>,
     pub permissions: Bitfield,
+    pub instance_permissions: Bitfield,
     pub position: Option<i32>,
 }
 
@@ -27,6 +28,7 @@ impl RoleService {
             .begin_mutation(principal, Permission::RolesCreate)
             .await?;
         actor.ensure_grantable(&input.permissions)?;
+        actor.ensure_instance_grantable(&input.instance_permissions)?;
 
         let existing = roles::list(&mut *transaction).await?;
 
@@ -60,15 +62,28 @@ impl RoleService {
                 kind: "custom",
                 position,
                 permissions: &input.permissions.to_string(),
+                instance_permissions: &input.instance_permissions.to_string(),
                 created_by: Some(principal.user_id),
             },
         )
         .await?;
 
-        self.record(&mut transaction, Change {
-            actor_id: Some(principal.user_id), target_user_id: None, role_id: Some(id),
-            action: "role.created", metadata: json!({"name": name, "position": position, "permissions": input.permissions}),
-        }).await?;
+        self.record(
+            &mut transaction,
+            Change {
+                actor_id: Some(principal.user_id),
+                target_user_id: None,
+                role_id: Some(id),
+                action: "role.created",
+                metadata: json!({
+                    "name": name,
+                    "position": position,
+                    "permissions": input.permissions,
+                    "instance_permissions": input.instance_permissions,
+                }),
+            },
+        )
+        .await?;
 
         let role = self.role_in(&mut transaction, id).await?;
         transaction.commit().await?;

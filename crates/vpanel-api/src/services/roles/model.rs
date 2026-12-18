@@ -13,6 +13,7 @@ pub struct Role {
     pub kind: Kind,
     pub position: i32,
     pub permissions: Bitfield,
+    pub instance_permissions: Bitfield,
     pub created_by: Option<i64>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -33,6 +34,10 @@ impl TryFrom<roles::Role> for Role {
             kind,
             position: role.position,
             permissions,
+            instance_permissions: role
+                .instance_permissions
+                .parse()
+                .map_err(Error::StoredPermissions)?,
             created_by: role.created_by,
             created_at: role.created_at,
             updated_at: role.updated_at,

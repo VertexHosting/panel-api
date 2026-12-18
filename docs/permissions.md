@@ -1,10 +1,8 @@
 # Roles and permissions
 
-This is platform-wide access control. There is no tenant/project/resource-override
-model yet. Permission grants combine across roles using bitwise OR, and API values
-are decimal strings, following the general model described in
-[Discord's permission reference](https://docs.discord.com/developers/topics/permissions).
-The hierarchy direction is deliberately different: **position 0 is highest**.
+Roles grant access to panel features and set the limits for personal and
+shared instances. Grants combine across roles using bitwise OR in each scope.
+In the role hierarchy, **position 0 is highest**.
 
 ## Bootstrap and ownership
 
@@ -59,7 +57,13 @@ locally first. This prevents accidental deletion of the last owner through the A
 
 ## Permission semantics
 
-`permissions` is a nonnegative canonical decimal **string**, never a JSON number.
+Each role carries two independent bitfields. Both are nonnegative decimal **strings**.
+
+| Field | Role editor | Where it applies |
+| --- | --- | --- |
+| `permissions` | Panel grants and **All instances** | Panel features and administrative instance routes |
+| `instance_permissions` | **Own & shared** | Personal and workspace instances under `/me/instances` |
+
 The server uses arbitrary-width integers and stores exact integers in PostgreSQL
 `NUMERIC`. The input bound is 4096 bits; values are not limited to 32 or 64 bits.
 Unknown flags, signs, fractional values, exponents and leading-zero encodings are
@@ -80,8 +84,8 @@ Mutations require all relevant conditions:
 - A target custom role strictly below the actor's highest role.
 - Other accounts must be below the actor in the hierarchy. Actors can change
   their own assignments only for roles below their highest role.
-- All permissions in a role being managed must be among the actor's effective grants.
-  New grants must also be a subset of those grants.
+- In each scope, both the existing role and the requested grants must fit
+  within the actor's effective permissions in that scope.
 - A move or insertion destination must stay below the actor and above @everyone.
 
 Administrative writes re-read the session, grants and hierarchy after obtaining
@@ -146,11 +150,12 @@ to idempotent assignment requests.
   "description": "Read-only node inventory",
   "color_hex": "7C3AED",
   "permissions": "89202980794122492567351798910208075198627840",
+  "instance_permissions": "0",
   "position": 1
 }
 ```
 
-`permissions` defaults to `"0"`; `position` defaults to immediately above @everyone.
+Both bitfields default to `"0"`. Position defaults to immediately above @everyone.
 Description and color are optional. Names contain 1–100 characters, descriptions
 1–5000, and colors exactly six hexadecimal characters without `#`.
 
@@ -184,6 +189,8 @@ caller never submits a complete reordered list or fills in gaps manually.
   "user_id": "<snowflake>",
   "granted_permissions": "66902235595591869424607154817945084517943294",
   "effective_permissions": "66902235595591869424607154817945084517943294",
+  "granted_instance_permissions": "21821617495734770783530583562386093555843072",
+  "effective_instance_permissions": "21821617495734770783530583562386093555843072",
   "highest_position": 1,
   "is_owner": false,
   "roles": [
@@ -191,7 +198,8 @@ caller never submits a complete reordered list or fills in gaps manually.
       "id": "<everyone-role-snowflake>",
       "kind": "everyone",
       "position": 1,
-      "permissions": "66902235595591869424607154817945084517943294"
+      "permissions": "66902235595591869424607154817945084517943294",
+      "instance_permissions": "21821617495734770783530583562386093555843072"
     }
   ]
 }
@@ -243,7 +251,8 @@ permission grant.
 ## Catalog and future features
 
 `GET /permissions` returns each permission's `name`, `bit`, decimal-string `value`,
-description, default-grant status and `available` status. The source of truth is
+description, panel default and `available` status. Only entries with
+`instance_scoped: true` are valid in `instance_permissions`. The source of truth is
 `src/permissions/catalog.rs`. Do not hardcode a 64-bit representation in clients.
 
 Location/vNode administration flags are implemented, including separate endpoint,
@@ -396,12 +405,25 @@ access transaction lock, following `RoleService::begin_mutation`.
 
 ## Instances
 
-Bits 112–139 control [instance administration](instances.md). Combining
-`instances.assign` and `instances.view` enables user and workspace lookup.
-Anyone able to reassign a guest can grant themselves guest root.
+Bits 112–143 identify [instance actions](instances.md). The same action uses
+the same bit in both scopes. Each scope requires its own `instances.view` (112).
 
-`instances.rename` (139) lets admins with `instances.view` rename any instance.
-Workspace grants use the same bit in a separate mask and can be overridden per instance.
+For example, to allow a customer to reinstall their own instances, grant
+`instances.reinstall` (122) in **Own & shared**. View can come from another
+role, including @everyone. Leave **All instances** unchecked. On a shared
+instance, a member also needs the workspace grant or an instance override.
+Reinstall runs code as guest root. Installer output (121), reinstall and
+deletion (116) are excluded from the initial customer defaults.
+
+`granted_instance_permissions` combines the raw grants from all roles.
+`effective_instance_permissions` applies Administrator and the required view
+permissions. For the actual actions on a specific machine, use `permissions`
+from its `/me/instances` response, which also accounts for workspace access.
+
+In **All instances**, the same reinstall grant applies to every guest through
+the admin routes with `admin.access` and admin `instances.view`. Assignments,
+host resources and port changes are admin-only. Anyone able to reassign a
+guest can grant themselves guest root.
 
 ## Blueprints
 
