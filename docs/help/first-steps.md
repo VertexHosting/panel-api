@@ -13,7 +13,7 @@ Select the star beside an instance to add it to **Favorites** below **Personal i
 
 ## Rename an instance
 
-Select the pencil beside the instance name, enter a display name and choose **Rename**. Everyone with access sees the change. The instance keeps running and its network addresses stay the same.
+Open **Instance options** (•••) and choose **Rename instance**. Enter a display name and choose **Rename**. Everyone with access sees the change. The instance keeps running and its network addresses stay the same.
 
 Personal and workspace owners can rename their instances. If you’re a workspace member, ask the owner for **Rename instances** on the instance you need.
 

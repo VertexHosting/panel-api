@@ -1,10 +1,10 @@
 # Restart an app or instance
 
-Use the controls labelled Instance for the whole machine. Use the controls beside an application to restart only that process.
+Use the controls at the top for the whole instance. Use the controls beside an application to restart only that process.
 
 ## Restart one application
 
-1. Open **Applications** and select the process by name. Check its current state and working directory.
+1. Open **Applications**. If there are several apps, select the one you want to restart. Check that it's running.
 2. Choose **Restart** and confirm. Clients using that app may disconnect briefly. Other processes in the instance can keep running.
 3. Watch the application console for its ready message. If the process exits, check the last lines of output before trying again.
 
@@ -26,4 +26,4 @@ Open **Applications**. If the app is stopped, start it there. If it exits again,
 
 On **Overview**, compare **CPU**, **Memory** and **Disk** with their limits before restarting. Each CPU core adds 100% to the available capacity. A two-core instance reading 150% is using three quarters of its CPU allowance.
 
-**Usage unavailable** means vNode has no measurement. A displayed limit alone can’t tell you how much space is left. For network traffic, the rate shows bytes per second and the total shows bytes transferred. Expand **Traffic by interface** to see which connection is busy.
+**Usage unavailable** means vNode has no measurement. A displayed limit alone can’t tell you how much space is left. For network traffic, the rate shows bytes per second and the total shows bytes transferred. To see which connection is busy, enable [Advanced features](/help/access) and open **Networking → Traffic by interface**.

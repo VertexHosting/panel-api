@@ -12,7 +12,7 @@ Disconnecting the console leaves the process running. Use the app’s **Stop** c
 
 ## Inspect the guest
 
-Enable [Advanced features](/help/access) and open **Console**. The tools you see depend on your permissions.
+Enable [Advanced features](/help/access) and open **Shell & logs**. The tools you see depend on your permissions.
 
 - **Terminal** opens an interactive guest shell. Use it when you need several commands in the same session.
 - **Run command** runs a single shell command and shows its output and exit code.

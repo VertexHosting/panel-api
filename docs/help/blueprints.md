@@ -31,7 +31,7 @@ name = "Kernel release"
 script = "Scripts/Kernel.sh"
 ```
 
-After creating the instance, open **Menus** and select **System**. vPanel runs the getter inside the guest and shows the result. Choose **Edit menus** to add or reorder items. Reinstalling preserves your changes.
+After creating the instance, open **Menus**. If there are multiple menus, select **System**. vPanel runs the getter inside the guest and shows the result. Choose **Edit** to add or reorder items. Reinstalling preserves your changes.
 
 Use `scope = "application"` to start scripts in the installed application's working directory. Both scopes run scripts as guest root. Review scripts before sharing a menu. Even opening a menu runs its getters.
 

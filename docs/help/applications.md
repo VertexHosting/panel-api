@@ -5,8 +5,8 @@ Pick the app you use most. Its console appears on Overview and Files starts in i
 ## Choose an existing app
 
 1. Open your instance and choose **Applications**.
-2. Select the app by name. Check the directory shown beneath its state.
-3. Choose **Set as primary** and return to **Overview**. With only one application, vPanel uses it automatically.
+2. If there's just one app, vPanel uses it automatically. Otherwise, select the app by name. Turn on [Advanced features](/help/access) to check its working directory.
+3. Choose **Set as primary** and return to **Overview**. A star marks the primary app.
 
 Changing the primary selection leaves running processes alone. You can still select any other app under Applications.
 

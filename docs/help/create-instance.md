@@ -26,4 +26,4 @@ Check [Instances](/admin/instances) and **vNodes → Instances → vNode invento
 
 Choose **Overview → Edit limits**. Enter the desired total for each limit you want to change. To grow a 10 GiB disk to 15 GiB, enter `15360` MiB. Lowering memory can stop processes. Changing CPU limits replaces existing CPU pinning.
 
-**Delete instance** removes the guest. Save the files you need and stop the instance before confirming. **Remove stale registration** is for a guest that vNode confirms is already missing. If the host is offline, restore the connection first.
+Save the files you need and stop the instance. Open **Instance options** (•••) and choose **Delete instance** to remove the guest. Use **Remove stale registration** only if vNode confirms the guest is already missing. If the host is offline, restore the connection first.
