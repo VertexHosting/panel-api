@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    BlueprintReference, Error, ResolvedApplication, invalid,
+    BlueprintReference, Error, Menu, ResolvedApplication, invalid,
     resolved::{absolute, env_key, safe_path, shell, timeout, valid_identifier},
 };
 
@@ -20,6 +20,8 @@ pub struct Manifest {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub variables: BTreeMap<String, Variable>,
     pub network: Option<Network>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub menus: Vec<Menu>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -298,6 +300,9 @@ impl Manifest {
             }
             expand_env(&installation.environment, &variables)?;
         }
+        for menu in &self.menus {
+            menu.validate(self)?;
+        }
         for path in self.references() {
             if !safe_path(path) || path == "Blueprint.toml" {
                 return Err(invalid(format!("Invalid package reference {path:?}")));
@@ -355,6 +360,14 @@ impl Manifest {
                 std::iter::once(installation.script.as_str())
                     .chain(installation.assets.iter().map(String::as_str))
             }))
+            .chain(self.menu_script_paths())
+    }
+
+    pub(crate) fn menu_script_paths(&self) -> impl Iterator<Item = &str> {
+        self.menus
+            .iter()
+            .flat_map(|menu| &menu.items)
+            .filter_map(|item| item.script.as_deref())
     }
 
     pub(crate) fn values(

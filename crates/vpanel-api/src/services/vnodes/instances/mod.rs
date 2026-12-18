@@ -3,6 +3,7 @@ pub(crate) mod blueprint;
 mod create;
 pub mod favorite;
 pub mod gateway;
+pub mod menus;
 mod name;
 mod ports;
 pub mod preferences;

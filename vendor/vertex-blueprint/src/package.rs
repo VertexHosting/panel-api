@@ -9,7 +9,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 use crate::{
-    Error, InstallAsset, Instructions, Manifest, ResolvedInstallation, Value, invalid,
+    Error, InstallAsset, Instructions, Manifest, MenuItem, ResolvedInstallation, Value, invalid,
     manifest::expand_env, resolved::safe_path,
 };
 
@@ -153,6 +153,33 @@ impl Package {
 
     pub fn file(&self, path: &str) -> Option<&[u8]> {
         self.files.get(path).map(Vec::as_slice)
+    }
+
+    /// Read one control's script without executing it or expanding variables.
+    /// Static labels and separators have no script.
+    pub fn menu_script(&self, item: &MenuItem) -> Result<Option<&str>, Error> {
+        item.script
+            .as_deref()
+            .map(|path| self.read_menu_script(path))
+            .transpose()
+    }
+
+    fn read_menu_script(&self, path: &str) -> Result<&str, Error> {
+        if !path.starts_with("Scripts/") || !safe_path(path) {
+            return Err(invalid("Invalid menu script reference"));
+        }
+        let bytes = self.required(path)?;
+        if bytes.len() > 256 * 1024 || bytes.contains(&0) {
+            return Err(invalid(format!(
+                "Menu script {path:?} exceeds 256 KiB or contains NUL bytes"
+            )));
+        }
+        let source = std::str::from_utf8(bytes)
+            .map_err(|_| invalid(format!("Menu script {path:?} is not UTF-8")))?;
+        if source.trim().is_empty() {
+            return Err(invalid(format!("Menu script {path:?} is empty")));
+        }
+        Ok(source)
     }
 
     pub fn resolve(&self, supplied: &BTreeMap<String, Value>) -> Result<Instructions, Error> {
@@ -382,6 +409,14 @@ impl Inventory {
         };
         for reference in package.manifest.references() {
             package.required(reference)?;
+        }
+        // Each control gets its own copy in the panel, even for shared paths.
+        let mut remaining = self.limits.total_bytes;
+        for path in package.manifest.menu_script_paths() {
+            let script = package.read_menu_script(path)?;
+            remaining = remaining
+                .checked_sub(script.len())
+                .ok_or_else(|| invalid("Combined menu scripts exceed the unpacked size limit"))?;
         }
         if let Some(installation) = &package.manifest.installation {
             let script = package.required(&installation.script)?;

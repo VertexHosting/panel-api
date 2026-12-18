@@ -1,5 +1,8 @@
 use crate::{
-    handlers::{blueprints, instances as h},
+    handlers::{
+        blueprints,
+        instances::{self as h, menus},
+    },
     services::vnodes::instances::Scope,
     state::AppState,
 };
@@ -17,6 +20,7 @@ fn inventory(scope: Scope) -> Router<AppState> {
         .route("/{id}/favorite", post(h::favorite::<true>))
         .route("/{id}/unfavorite", post(h::favorite::<false>))
         .route("/{id}/primary-application", put(h::primary_application))
+        .merge(menu_routes())
         .route(
             "/{id}/{*path}",
             get(h::request)
@@ -26,6 +30,39 @@ fn inventory(scope: Scope) -> Router<AppState> {
                 .delete(h::request),
         )
         .layer(Extension(scope))
+}
+
+fn menu_routes() -> Router<AppState> {
+    // Allow JSON escapes for a 256 KiB script only on the two item write routes.
+    let script_body = DefaultBodyLimit::max(2 * 1024 * 1024);
+    Router::new()
+        .route("/{id}/menus", get(menus::list).post(menus::create))
+        .route("/{id}/menus/applications", get(menus::applications))
+        .route(
+            "/{id}/menus/{menu}",
+            get(menus::get).put(menus::update).delete(menus::delete),
+        )
+        .route("/{id}/menus/{menu}/position", put(menus::reorder))
+        .route("/{id}/menus/{menu}/values", post(menus::values))
+        .route(
+            "/{id}/menus/{menu}/items",
+            post(menus::create_item).layer(script_body),
+        )
+        .route(
+            "/{id}/menus/{menu}/items/{item}",
+            put(menus::update_item)
+                .layer(script_body)
+                .delete(menus::delete_item),
+        )
+        .route(
+            "/{id}/menus/{menu}/items/{item}/position",
+            put(menus::reorder_item),
+        )
+        .route("/{id}/menus/{menu}/items/{item}/script", get(menus::script))
+        .route(
+            "/{id}/menus/{menu}/items/{item}/execute",
+            post(menus::execute),
+        )
 }
 
 pub(super) fn routes() -> Router<AppState> {

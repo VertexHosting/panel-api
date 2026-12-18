@@ -29,6 +29,10 @@ const GUEST: &[Permission] = &[
     InstancesAppsManage,
     InstancesAppsPower,
     InstancesAppsConsole,
+    InstancesMenusUse,
+    InstancesMenusManage,
+    InstancesAppMenusUse,
+    InstancesAppMenusManage,
     InstancesFilesRead,
     InstancesFilesWrite,
 ];

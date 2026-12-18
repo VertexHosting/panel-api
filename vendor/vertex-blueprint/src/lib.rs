@@ -1,11 +1,15 @@
 #[cfg(feature = "packages")]
 mod manifest;
 #[cfg(feature = "packages")]
+mod menus;
+#[cfg(feature = "packages")]
 mod package;
 mod resolved;
 
 #[cfg(feature = "packages")]
 pub use manifest::*;
+#[cfg(feature = "packages")]
+pub use menus::*;
 #[cfg(feature = "packages")]
 pub use package::*;
 pub use resolved::*;

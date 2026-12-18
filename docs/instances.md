@@ -144,7 +144,7 @@ instructions. It does not need database access.
 The create form fills in the suggested image, type, architecture and limits.
 Check those values and the network selection before submitting. For each
 listener the panel suggests a free port on a compatible pool, preferring IPv6.
-Enable **Publish on creation** for each forward you want. The API checks
+Enable **Assign on creation** for each forward you want. The API checks
 selected pool ports again before sending the creation request. vNode makes
 the final allocation. Reinstall keeps the existing forwards.
 
@@ -170,7 +170,7 @@ Send other text fields as JSON.
 
 | Route | Other fields |
 | --- | --- |
-| POST /blueprints/inspect | None. Returns metadata, environment, requirements, listeners and variable definitions |
+| POST /blueprints/inspect | None. Returns metadata, environment, requirements, listeners, variable definitions and menu summaries |
 | POST /vnodes/{node}/instances | `instance` with the create settings above and optional `variables` |
 | POST /instances/{id}/reinstall | Optional `variables`. Reuses the existing guest and its resources |
 
@@ -188,6 +188,84 @@ still work. An empty reinstall request reuses the saved instructions.
 Installing requires `instances.reinstall` in addition to the base route
 permissions. Only use packages you trust. Provisioning starts the guest,
 and installers run as root inside it. Inspecting the file runs no scripts.
+
+### Menu defaults
+
+Each `[[menus]]` entry in `Blueprint.toml` defines an instance or application menu.
+Package previews show each menu's name, scope, item count and whether it contains scripts.
+See the [example package](https://github.com/VertexHosting/blueprint/tree/main/examples/Menus)
+for both scopes.
+
+Creating an instance requires `instances.menus_manage` for instance menus and
+`instances.app_menus_manage` for application menus. Any item with a script also
+requires `instances.exec`. vPanel checks these permissions before requesting the guest.
+
+vPanel saves the menus and their items in declaration order in the same database
+transaction as the instance. It copies the contents of each referenced script into
+its item. Menu scripts stay out of the provisioning request. Reinstalling preserves
+existing menus and skips the package's defaults.
+
+## Using and editing menus
+
+Start with `/instances/{id}/menus` for administration or `/me/instances/{id}/menus`
+for personal and workspace instances. Add `?application_id={app}` when listing
+or creating menus for a particular app. All subsequent requests use the scope
+stored on the menu. Menu and item IDs are decimal strings.
+
+| Method and suffix | Result |
+| --- | --- |
+| GET / | List menus in display order |
+| GET /applications | List application IDs and names for the target picker |
+| POST / | Create a menu with `name` and optional `description` |
+| GET /{menu} | Get the menu and its ordered items, excluding script source |
+| PUT or DELETE /{menu} | Change the name and description or remove the entire menu |
+| PUT /{menu}/position | Move within this scope with `{"position":0}` for first place |
+| POST /{menu}/items | Append an item. Use the manifest fields with the script text in `script` |
+| PUT or DELETE /{menu}/items/{item} | Replace the item definition or remove it |
+| PUT /{menu}/items/{item}/position | Move within the menu using a zero-based position |
+| GET /{menu}/items/{item}/script | Read the source text separately |
+| POST /{menu}/values | Run getters for this menu. Returns one `{id, value, error}` per reading |
+| POST /{menu}/items/{item}/execute | Change a value or run a button |
+
+Instance menus have separate `instances.menus_use` and `instances.menus_manage`
+permissions. Application menus use `instances.app_menus_use` and
+`instances.app_menus_manage`. Either permission allows viewing the layout.
+Use is required to run scripts, including getters. Manage is required to edit.
+Reading, creating, changing or deleting script source also requires `instances.exec`.
+
+For execution, include the item's original `updated_at` string. Pass a typed
+`value` for a setting and omit it for a button. Send `confirmed: true` after
+the user confirms when `confirm` is enabled. A stale timestamp returns 409.
+Refresh and review the item before trying again. After a successful write the
+API reads the saved value. If that read fails, refresh before repeating the write.
+
+### Script contract
+
+Use a vNode build with exec stdin and timeout support. The guest needs
+`/bin/sh` and `timeout` with `-k` support. Each invocation runs as **guest root**.
+Instance scripts start in `/`. Application scripts start in the current app
+working directory with `VPANEL_APPLICATION_ID` set. The directory is only a
+starting location. Review every script before granting access to its menu.
+
+Each scripted item has one shell script. The first argument is `get`, `set`
+or `run`. For `set`, the second argument holds the validated value. Quote
+`"$2"` when using it. Keep credentials out of command arguments and output.
+Scripts arrive on stdin, so avoid reading stdin inside the script.
+
+| Item type | Script behavior |
+| --- | --- |
+| `label`, `separator` | Static content without scripts |
+| `button` | Handle `run` on an explicit request. Never included in a getter batch |
+| `readonly`, `badge` | Print text on `get` |
+| `progress` | Print a number from 0 to 100 on `get` |
+| `bool` | Print true or false on `get`. Persist true or false on `set` |
+| `input_int`, `slider` | Read and write integers. Use `options.min`, `options.max` and `options.step`. Sliders default to 0–100 in steps of 1 |
+| `select` | Read and write one of the strings in `options.choices` |
+| `input_str` | Read and write text up to 4,096 bytes |
+
+Getters should have no side effects. Print just the value on stdout.
+The panel removes one final newline. Exit zero on success and return a nonzero
+code on failure. A failed getter leaves other controls usable.
 
 ## Guest routes
 

@@ -122,6 +122,10 @@ catalog! {
     InstancesStats = 137 => ("instances.stats", "View live instance usage", false, true),
     InstancesForget = 138 => ("instances.forget", "Remove stale registrations without deleting the guest", false, true),
     InstancesRename = 139 => ("instances.rename", "Rename instances in vPanel", false, true),
+    InstancesMenusUse = 140 => ("instances.menus_use", "View and use instance menu controls", false, true),
+    InstancesMenusManage = 141 => ("instances.menus_manage", "Manage instance menus. Script access also requires guest exec.", false, true),
+    InstancesAppMenusUse = 142 => ("instances.app_menus_use", "View and use application menu controls", false, true),
+    InstancesAppMenusManage = 143 => ("instances.app_menus_manage", "Manage application menus. Script access also requires guest exec.", false, true),
 
     WorkspacesCreate = 144 => ("workspaces.create", "Create shared workspaces", true, true),
     WorkspacesJoin = 145 => ("workspaces.join", "Accept workspace invitations", true, true),

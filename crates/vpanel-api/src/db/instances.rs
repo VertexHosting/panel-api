@@ -1,4 +1,5 @@
 pub mod preferences;
+pub mod menus;
 
 use super::Transaction;
 use sqlx::{Executor, Postgres};

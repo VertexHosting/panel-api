@@ -14,7 +14,46 @@ A Vertex Blueprint Package (.vbp) describes how to set up an application. It con
 
 Under **Variables**, add a key such as `PORT` with type **Integer** and a default of `8080`. Reference `${PORT}` in the application arguments. Under **Ports**, declare the matching guest port and protocol.
 
-If you change the variable during deployment, check the guest port too. Each declaration suggests an allocation. The person creating the instance decides which ones to publish.
+If you change the variable during deployment, check the guest port too. Each declaration suggests an allocation. The person creating the instance decides which ones to assign.
+
+## Include a custom menu
+
+In **Files**, create `Scripts/Kernel.sh` containing `uname -r`. Append this to **Blueprint.toml**.
+
+```toml
+[[menus]]
+scope = "instance"
+name = "System"
+
+[[menus.items]]
+type = "readonly"
+name = "Kernel release"
+script = "Scripts/Kernel.sh"
+```
+
+After creating the instance, open **Menus** and select **System**. vPanel runs the getter inside the guest and shows the result. Choose **Edit menus** to add or reorder items. Reinstalling preserves your changes.
+
+Use `scope = "application"` to start scripts in the installed application's working directory. Both scopes run scripts as guest root. Review scripts before sharing a menu. Even opening a menu runs its getters.
+
+For an editable switch, use `type = "bool"`. The same script handles reading and saving. This example stores a flag in the application's working directory.
+
+```sh
+case "$1" in
+    get)
+        if [ -f .enabled ]; then echo true; else echo false; fi
+        ;;
+    set)
+        case "$2" in
+            true) touch .enabled ;;
+            false) rm -f .enabled ;;
+            *) exit 1 ;;
+        esac
+        ;;
+    *) exit 1 ;;
+esac
+```
+
+Your application needs to use that flag for it to have an effect. For an existing setting, have the script read and update the application's own configuration instead. Buttons receive `run` as their first argument and only execute when clicked.
 
 ## Choose how to save
 

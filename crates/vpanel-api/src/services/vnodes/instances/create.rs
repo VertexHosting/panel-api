@@ -1,4 +1,4 @@
-use super::{Scope, Summary, name, valid_id};
+use super::{Scope, Summary, menus::DefaultMenus, name, valid_id};
 use crate::{
     db::{instances, vnodes::credentials},
     permissions::Permission,
@@ -30,6 +30,8 @@ pub struct Create {
     disk_mib: NonZeroU32,
     networking: Value,
     pub(crate) provisioning: Option<Value>,
+    #[serde(skip)]
+    pub(crate) menus: DefaultMenus,
 }
 
 #[derive(Deserialize)]
@@ -139,6 +141,7 @@ impl VNodeService {
             if request.provisioning.is_some() {
                 actor.require(Permission::InstancesReinstall)?;
             }
+            request.menus.authorize(&actor)?;
             if request.networking.get("interfaces").is_some() {
                 actor.require(Permission::InstancesInterfaces)?;
             }
@@ -163,7 +166,7 @@ impl VNodeService {
         tx.commit().await?;
 
         let connection = self.connect(&credentials).await?;
-        let (remote, kind) = match input {
+        let (remote, kind, menus) = match input {
             Registration::New(request) => {
                 let payload = request.payload()?;
                 request.validate_bridges(&connection).await?;
@@ -180,7 +183,7 @@ impl VNodeService {
                     .as_str()
                     .filter(|s| valid_id(s))
                     .ok_or(Failure::Unconfirmed)?;
-                (remote.to_owned(), Some(request.kind))
+                (remote.to_owned(), Some(request.kind), request.menus)
             }
             Registration::Existing(import) => {
                 if !valid_id(&import.remote_id) {
@@ -201,6 +204,7 @@ impl VNodeService {
                 (
                     import.remote_id,
                     result["instance"]["type"].as_str().map(str::to_owned),
+                    DefaultMenus::default(),
                 )
             }
         };
@@ -215,6 +219,9 @@ impl VNodeService {
             if !instances::insert(&mut tx, id, node, &remote, &name, kind.as_deref()).await? {
                 return Err(Error::Conflict("Instance is already registered"));
             }
+            menus
+                .insert(&self.context, &mut tx, id, &remote, actor.principal.user_id)
+                .await?;
             self.context
                 .record(&mut tx, event("instance.registered"))
                 .await?;

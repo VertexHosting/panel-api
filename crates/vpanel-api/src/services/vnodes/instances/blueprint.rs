@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, io::Cursor};
 use vertex_blueprint::{Error, Limits, MAX_INSTRUCTIONS_BODY, Package, Value as Input};
 
-fn invalid(error: Error) -> ApiError {
+pub(super) fn invalid(error: Error) -> ApiError {
     let message = match error {
         Error::Toml(error) => format!("Invalid Blueprint.toml: {}", error.message()),
         other => other.to_string(),
@@ -13,6 +13,7 @@ fn invalid(error: Error) -> ApiError {
 
 pub(crate) fn package(bytes: &[u8]) -> Result<Package, ApiError> {
     let package = Package::read(Cursor::new(bytes), Limits::default()).map_err(invalid)?;
+    super::menus::DefaultMenus::validate_options(&package)?;
     let manifest = package.manifest();
     if manifest.installation.is_none() && manifest.application.is_none() {
         return Err(ApiError::BadRequest(
@@ -38,6 +39,18 @@ fn display_value(input: &Input) -> String {
 pub fn inspect(bytes: &[u8]) -> Result<Value, ApiError> {
     let package = package(bytes)?;
     let manifest = package.manifest();
+    let menus = manifest
+        .menus
+        .iter()
+        .map(|menu| {
+            json!({
+                "name": menu.name,
+                "scope": menu.scope,
+                "items": menu.items.len(),
+                "has_scripts": menu.items.iter().any(|item| item.script.is_some()),
+            })
+        })
+        .collect::<Vec<_>>();
     let variables = manifest
         .variables
         .iter()
@@ -64,13 +77,13 @@ pub fn inspect(bytes: &[u8]) -> Result<Value, ApiError> {
         "requirements": manifest.requirements,
         "network": manifest.network,
         "variables": variables,
+        "menus": menus,
         "application": manifest.application.as_ref().map(|app| &app.name),
         "installer": manifest.installation.as_ref().map(|install| &install.script),
     }))
 }
 
-pub fn resolve(bytes: &[u8], variables: BTreeMap<String, String>) -> Result<Value, ApiError> {
-    let package = package(bytes)?;
+pub fn resolve(package: &Package, variables: BTreeMap<String, String>) -> Result<Value, ApiError> {
     let mut inputs = BTreeMap::new();
     for (key, raw) in variables {
         let variable = package

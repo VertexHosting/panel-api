@@ -7,7 +7,7 @@ Use Create for a new container or virtual machine. Import an existing guest when
 1. Open [Instances](/admin/instances) in Administration and select **Create instance**. Choose a vNode with enough memory and storage.
 2. Give the guest a name. Choose **Container** for a shared host kernel or **Virtual machine** for a separate guest kernel. Check the image and architecture.
 3. If you’re using a [blueprint](/help/blueprints), review its suggested image, limits and variables. Confirm the CPU, memory and disk values. Disk limits can grow later.
-4. Choose [networking](/help/networks). Review each suggested public port and turn on **Publish on creation** only for the ones you want. Check the guest ports against the app configuration.
+4. Choose [networking](/help/networks). Review each suggested public port and turn on **Assign on creation** only for the ones you want. Check the guest ports against the app configuration.
 5. Submit and wait for creation. A blueprint starts the guest automatically. Open **Provisioning** to check the installer separately.
 
 ## Give someone access

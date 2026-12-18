@@ -5,7 +5,7 @@ use crate::{
     services::{
         access::Actor,
         blueprints::{BlueprintService, MAX_PACKAGE_BYTES},
-        vnodes::instances::{Create, blueprint},
+        vnodes::instances::{Create, blueprint, menus::DefaultMenus},
     },
 };
 use axum::{body::Bytes, extract::Request, http::header::CONTENT_TYPE};
@@ -233,7 +233,9 @@ pub async fn create(
                 "Choose a blueprint or resolved instructions",
             ));
         }
-        instance.provisioning = Some(blueprint::resolve(&upload.archive, upload.variables)?);
+        let package = blueprint::package(&upload.archive)?;
+        instance.provisioning = Some(blueprint::resolve(&package, upload.variables)?);
+        instance.menus = DefaultMenus::read(&package)?;
         Ok(instance)
     })
     .await
@@ -250,7 +252,9 @@ pub async fn reinstall(
                 "Reinstall keeps the existing instance settings",
             ));
         }
-        blueprint::resolve(&upload.archive, upload.variables)
+        // Reinstallation preserves the panel's existing menus and any local edits.
+        let package = blueprint::package(&upload.archive)?;
+        blueprint::resolve(&package, upload.variables)
     })
     .await
 }

@@ -1,4 +1,5 @@
 pub(crate) mod blueprint;
+pub(crate) mod menus;
 
 use crate::{
     extractors::{json::Json, path::SnowflakePath, permissions::Member},
