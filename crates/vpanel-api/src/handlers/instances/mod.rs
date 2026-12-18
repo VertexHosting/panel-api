@@ -1,4 +1,5 @@
 pub(crate) mod blueprint;
+pub(crate) mod imports;
 pub(crate) mod menus;
 
 use crate::{
@@ -212,7 +213,9 @@ pub async fn request(
             if path == "restart" {
                 service.restart(actor, scope, id, request).await
             } else {
-                service.guest_request(actor, scope, id, path, request).await
+                service
+                    .guest_request(actor, scope, id, path, request, None)
+                    .await
             }
         })
         .await
@@ -225,23 +228,29 @@ pub async fn request(
         return Ok(blueprint::inspect_upload(request).await?.into_response());
     }
 
-    let request = if path == "reinstall"
-        && request.method() == Method::POST
-        && blueprint::is_upload(&request)
-    {
+    if path == "reinstall" && request.method() == Method::POST && blueprint::is_upload(&request) {
         service.check_reinstall(&actor, scope, id).await?;
-        let provisioning =
+        let (provisioning, menus) =
             blueprint::reinstall(request, &actor, &state.services.blueprints).await?;
         let body = serde_json::to_vec(&serde_json::json!({ "provisioning": provisioning }))
             .map_err(|_| ApiError::Internal)?;
-        Request::post("/reinstall")
+        let request = Request::post("/reinstall")
             .header("content-type", "application/json")
             .body(body.into())
-            .map_err(|_| ApiError::Internal)?
-    } else {
-        request
-    };
-    service.guest_request(actor, scope, id, path, request).await
+            .map_err(|_| ApiError::Internal)?;
+        // Once sent, keep the attempt-to-menu association even if the browser leaves.
+        let service = service.clone();
+        return tokio::spawn(async move {
+            service
+                .guest_request(actor, scope, id, path, request, menus)
+                .await
+        })
+        .await
+        .map_err(|_| ApiError::Internal)?;
+    }
+    service
+        .guest_request(actor, scope, id, path, request, None)
+        .await
 }
 
 pub async fn favorite<const FAV: bool>(

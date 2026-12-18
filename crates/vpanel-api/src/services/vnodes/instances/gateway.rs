@@ -1,6 +1,6 @@
-use super::{Scope, authorize, valid_id};
+use super::{Scope, authorize, menus::MenuImport, valid_id};
 use crate::{
-    db::instances,
+    db::instances::{self, menu_imports},
     permissions::Permission::{self, *},
     response::{ApiError, ApiResponse},
     services::{
@@ -92,21 +92,22 @@ impl VNodeService {
     ) -> Result<Response, ApiError> {
         let row = self.instance(&actor, scope, id).await?;
         authorize(&actor, scope, &row, InstancesStart)?;
-        self.guest_request(actor.clone(), scope, id, "stop".into(), request)
+        self.guest_request(actor.clone(), scope, id, "stop".into(), request, None)
             .await?;
         let mut start = Request::new(Body::empty());
         *start.method_mut() = Method::POST;
-        self.guest_request(actor, scope, id, "start".into(), start)
+        self.guest_request(actor, scope, id, "start".into(), start, None)
             .await
     }
 
-    pub async fn guest_request(
+    pub(crate) async fn guest_request(
         &self,
         actor: Actor,
         scope: Scope,
         id: i64,
         path: String,
         request: Request,
+        import: Option<MenuImport>,
     ) -> Result<Response, ApiError> {
         let method = request.method().clone();
         let op = operation(&method, &path)?;
@@ -120,7 +121,7 @@ impl VNodeService {
             let node = self.connect(&self.credentials(row.vnode_id).await?).await?;
             (row, node)
         } else {
-            self.dispatch(&actor, scope, id, op.permission, op.event)
+            self.dispatch(&actor, scope, id, op.permission, op.event, import.as_ref())
                 .await?
         };
 
@@ -224,6 +225,34 @@ impl VNodeService {
                 return Err(ApiError::Node(Failure::Unconfirmed));
             }
             return self.finish_delete(id).await;
+        }
+        if let Some(import) = import {
+            let attempt = data["attempt"]
+                .as_str()
+                .ok_or(ApiError::Node(Failure::Unconfirmed))?;
+            if status != StatusCode::ACCEPTED {
+                return Err(ApiError::Node(Failure::Unconfirmed));
+            }
+            // The reinstall has already started. Do not encourage retrying it if
+            // only the panel-side scheduling failed.
+            data["menu_import"] = match self
+                .queue_menu_import(&actor, scope, id, attempt, import)
+                .await
+            {
+                Ok(()) => json!("pending"),
+                Err(error) => {
+                    tracing::error!(%error, instance_id = id, "Could not queue blueprint menus");
+                    json!("skipped")
+                }
+            };
+        }
+        if path == "provisioning"
+            && let Some(attempt) = data["attempt"].as_str()
+            && let Some(state) = menu_imports::status(self.context.pool(), id, attempt)
+                .await
+                .map_err(Error::from)?
+        {
+            data["menu_import"] = json!(state);
         }
         if path == "networking" {
             data = self

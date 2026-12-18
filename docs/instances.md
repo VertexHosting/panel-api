@@ -205,8 +205,36 @@ requires `instances.exec`. vPanel checks these permissions before requesting the
 
 vPanel saves the menus and their items in declaration order in the same database
 transaction as the instance. It copies the contents of each referenced script into
-its item. Menu scripts stay out of the provisioning request. Reinstalling preserves
-existing menus and skips the package's defaults.
+its item. Menu scripts stay out of the provisioning request. Reinstalling keeps
+existing menus unless you opt in to replacement with a package.
+
+### Import menus into an existing instance
+
+Use the admin or personal instance path as the base for these requests. You need
+manage permission for every menu scope in the package, plus `instances.exec`
+if the import adds or removes scripts. Only menus in the included scopes are
+replaced. Application menus target the blueprint's managed application. Other
+applications keep their menus, even if one of them is the primary application.
+
+1. Inspect a file with `POST /menus/import/inspect` (multipart field `blueprint`)
+   or read the saved blueprint preview. Review the names and scopes.
+2. Call `GET /menus/import?instance=true&application=false`, setting both flags
+   to match the package. The response includes `revision`, `existing` and
+   `has_scripts`. Ask for confirmation if `existing` is greater than zero.
+3. Send the package or saved package reference with the multipart field
+   `replace_menus` containing `{"revision":"<revision>","confirmed":true}`.
+   If the assignment or affected menus have changed, review a fresh preview.
+
+Use `POST /menus/import` to replace menus immediately in one transaction. This
+leaves guest files alone and skips the installer. The blueprint app must already
+exist for application menus. The response includes `application_id` for opening
+an application-only import, otherwise it is null.
+
+Use `POST /reinstall` with the same field to wait for a successful install.
+The response and `GET /provisioning` report `menu_import` as `pending`, `applied`
+or `skipped`. vPanel checks the installation attempt, session, permissions,
+assignment and menu revision again before replacing menus. Failed or superseded
+installs and jobs still pending after 24 hours leave the existing menus in place.
 
 ## Using and editing menus
 

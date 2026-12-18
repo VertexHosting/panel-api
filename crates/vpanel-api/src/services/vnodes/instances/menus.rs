@@ -1,10 +1,12 @@
 //! Menu definitions live in vPanel. Keep vNode calls outside database transactions.
 mod blueprint;
 mod execution;
+mod imports;
 mod input;
 mod items;
 mod runner;
 mod values;
+mod worker;
 
 use super::{Scope, VNodeService, authorize, valid_id};
 use crate::{
@@ -24,6 +26,7 @@ use serde_json::json;
 
 pub(crate) use blueprint::DefaultMenus;
 pub use execution::{Application, Execute, Reading};
+pub(crate) use imports::{MenuImport, Replacement, Targets};
 pub use input::{ItemInput, MenuInput};
 pub use items::Item;
 

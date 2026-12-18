@@ -7,7 +7,10 @@ use crate::{
     services::{
         access::Actor,
         blueprints::{BlueprintService, MAX_PACKAGE_BYTES},
-        vnodes::instances::{Create, blueprint, menus::DefaultMenus},
+        vnodes::instances::{
+            Create, blueprint,
+            menus::{DefaultMenus, MenuImport, Replacement},
+        },
     },
 };
 use axum::{body::Bytes, extract::Request, http::header::CONTENT_TYPE};
@@ -27,6 +30,7 @@ struct Upload {
     archive: Bytes,
     variables: Variables,
     instance: Option<Create>,
+    replacement: Option<Replacement>,
 }
 
 enum Mode<'a> {
@@ -83,6 +87,7 @@ async fn read(request: Request, mode: Mode<'_>) -> Result<Upload, ApiError> {
     let mut checksum = None;
     let mut instance = None;
     let mut variables = None;
+    let mut replacement = None;
     while let Some(field) = fields.next_field().await.map_err(multipart_error)? {
         match field.name() {
             Some("blueprint") if archive.is_none() && saved.is_none() => {
@@ -122,6 +127,13 @@ async fn read(request: Request, mode: Mode<'_>) -> Result<Upload, ApiError> {
             Some("blueprint_sha256") if matches!(mode, Mode::Install(..)) && checksum.is_none() => {
                 checksum = Some(field.text().await.map_err(multipart_error)?);
             }
+            Some("replace_menus") if matches!(mode, Mode::Install(..)) && replacement.is_none() => {
+                let bytes = field.bytes().await.map_err(multipart_error)?;
+                replacement =
+                    Some(serde_json::from_slice(&bytes).map_err(|_| {
+                        ApiError::BadRequest("Invalid menu replacement confirmation")
+                    })?);
+            }
             Some("variables") if matches!(mode, Mode::Install(..)) && variables.is_none() => {
                 let bytes = field.bytes().await.map_err(multipart_error)?;
                 variables = Some(serde_json::from_slice(&bytes).map_err(|_| {
@@ -158,6 +170,7 @@ async fn read(request: Request, mode: Mode<'_>) -> Result<Upload, ApiError> {
         filename,
         archive,
         variables: variables.unwrap_or_default(),
+        replacement,
         instance,
     })
 }
@@ -232,6 +245,11 @@ pub async fn create(
     library: &BlueprintService,
 ) -> Result<Create, ApiError> {
     process(request, Mode::Install(actor, library), |upload| {
+        if upload.replacement.is_some() {
+            return Err(ApiError::BadRequest(
+                "Menu replacement only applies to existing instances",
+            ));
+        }
         let mut instance = upload
             .instance
             .ok_or(ApiError::BadRequest("Missing instance settings"))?;
@@ -252,16 +270,46 @@ pub async fn reinstall(
     request: Request,
     actor: &Actor,
     library: &BlueprintService,
-) -> Result<Value, ApiError> {
+) -> Result<(Value, Option<MenuImport>), ApiError> {
     process(request, Mode::Install(actor, library), |upload| {
         if upload.instance.is_some() {
             return Err(ApiError::BadRequest(
                 "Reinstall keeps the existing instance settings",
             ));
         }
-        // Reinstallation preserves the panel's existing menus and any local edits.
         let package = blueprint::package(&upload.archive)?;
-        blueprint::resolve(&package, upload.variables)
+        let provisioning = blueprint::resolve(&package, upload.variables)?;
+        let menus = match upload.replacement {
+            Some(replacement) => Some(MenuImport {
+                menus: DefaultMenus::read(&package)?,
+                replacement,
+            }),
+            None => None,
+        };
+        Ok((provisioning, menus))
+    })
+    .await
+}
+
+pub(super) async fn menu_import(
+    request: Request,
+    actor: &Actor,
+    library: &BlueprintService,
+) -> Result<MenuImport, ApiError> {
+    process(request, Mode::Install(actor, library), |upload| {
+        if upload.instance.is_some() || !upload.variables.is_empty() {
+            return Err(ApiError::BadRequest(
+                "Menu import only accepts a blueprint and confirmation",
+            ));
+        }
+        let replacement = upload
+            .replacement
+            .ok_or(ApiError::BadRequest("Review the menus before importing"))?;
+        let package = blueprint::package(&upload.archive)?;
+        Ok(MenuImport {
+            menus: DefaultMenus::read(&package)?,
+            replacement,
+        })
     })
     .await
 }

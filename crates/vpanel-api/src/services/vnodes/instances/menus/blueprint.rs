@@ -3,12 +3,14 @@ use crate::{
     response::ApiError,
     services::{context::ServiceContext, vnodes::instances::blueprint::invalid},
 };
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use vertex_blueprint::{MenuItem, MenuItemType, MenuScope, Package};
 
-#[derive(Default)]
+#[derive(Default, Deserialize, Serialize)]
 pub(crate) struct DefaultMenus(Vec<DefaultMenu>);
 
+#[derive(Deserialize, Serialize)]
 struct DefaultMenu {
     scope: MenuScope,
     menu: MenuInput,
@@ -79,6 +81,19 @@ impl DefaultMenus {
             });
         }
         Ok(Self(menus))
+    }
+
+    pub(super) fn targets(&self) -> super::Targets {
+        super::Targets {
+            instance: self.0.iter().any(|m| m.scope == MenuScope::Instance),
+            application: self.0.iter().any(|m| m.scope == MenuScope::Application),
+        }
+    }
+
+    pub(super) fn has_scripts(&self) -> bool {
+        self.0
+            .iter()
+            .any(|menu| menu.items.iter().any(|item| item.script.is_some()))
     }
 
     pub(crate) fn authorize(&self, actor: &Actor) -> Result<(), Error> {

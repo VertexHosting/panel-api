@@ -97,6 +97,7 @@ async fn main() -> Result<()> {
         "Encrypted vNode credentials verified"
     );
     let monitoring = tokio::spawn(services.vnodes.clone().monitor_nodes());
+    let imports = tokio::spawn(services.vnodes.clone().monitor_menu_imports());
     let state = state::new(services);
 
     tracing::info!("Authentication, permissions, sessions and email worker initialized");
@@ -105,6 +106,8 @@ async fn main() -> Result<()> {
     let app = api::routes(state);
     let server_result = server::serve(listener, app, &lease, started).await;
 
+    imports.abort();
+    let _ = imports.await;
     monitoring.abort();
     let _ = monitoring.await;
 

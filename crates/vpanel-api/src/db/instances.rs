@@ -1,3 +1,4 @@
+pub mod menu_imports;
 pub mod preferences;
 pub mod menus;
 

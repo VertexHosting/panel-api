@@ -233,6 +233,7 @@ impl VNodeService {
         id: i64,
         permission: Permission,
         action: &'static str,
+        import: Option<&menus::MenuImport>,
     ) -> Result<(Instance, Connection), Error> {
         let (mut tx, current) = self.context.authorized(&actor.principal).await?;
         let viewer = scope.viewer(&current)?;
@@ -240,6 +241,9 @@ impl VNodeService {
             .await?
             .ok_or(Error::NotFound("Instance not found"))?;
         authorize(&current, scope, &row, permission)?;
+        if let Some(import) = import {
+            import.check(&mut tx, &current, scope, &row).await?;
+        }
         let credentials = credentials::lock(&mut tx, row.vnode_id)
             .await?
             .ok_or(Error::NotFound("vNode not found"))?;

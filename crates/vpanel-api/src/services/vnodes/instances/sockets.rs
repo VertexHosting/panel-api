@@ -77,7 +77,14 @@ impl VNodeService {
     ) -> Result<Response, ApiError> {
         let permission = channel(&path).ok_or(ApiError::NotFound)?;
         let (row, node) = self
-            .dispatch(&actor, scope, id, permission, "instance.console_requested")
+            .dispatch(
+                &actor,
+                scope,
+                id,
+                permission,
+                "instance.console_requested",
+                None,
+            )
             .await?;
         let key = generate_key();
         let expected = derive_accept_key(key.as_bytes());

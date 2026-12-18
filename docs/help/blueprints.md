@@ -31,7 +31,15 @@ name = "Kernel release"
 script = "Scripts/Kernel.sh"
 ```
 
-After creating the instance, open **Menus**. If there are multiple menus, select **System**. vPanel runs the getter inside the guest and shows the result. Choose **Edit** to add or reorder items. Reinstalling preserves your changes.
+After creating the instance, open **Menus**. If there are multiple menus, select **System**. vPanel runs the getter inside the guest and shows the result. Choose **Edit** to add or reorder items. Reinstalling preserves your changes by default.
+
+## Import menus after installation
+
+Open **Menus → Import menus**. Choose the same `.vbp` file you installed or select it from the library. Review the menu names and confirm any replacements. vPanel imports the controls and scripts without restarting the instance or running the installer again.
+
+An application-only package replaces menus for the blueprint app. An instance-only package replaces instance menus. A package with both replaces both. Local edits in the affected menus are lost. Other applications keep their menus.
+
+Only import packages you trust. Scripts can run as root inside the guest, and any helper files they use must already be installed.
 
 Use `scope = "application"` to start scripts in the installed application's working directory. Both scopes run scripts as guest root. Review scripts before sharing a menu. Even opening a menu runs its getters.
 

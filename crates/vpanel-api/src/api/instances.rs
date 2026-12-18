@@ -1,7 +1,7 @@
 use crate::{
     handlers::{
         blueprints,
-        instances::{self as h, menus},
+        instances::{self as h, imports, menus},
     },
     services::vnodes::instances::Scope,
     state::AppState,
@@ -38,6 +38,11 @@ fn menu_routes() -> Router<AppState> {
     Router::new()
         .route("/{id}/menus", get(menus::list).post(menus::create))
         .route("/{id}/menus/applications", get(menus::applications))
+        .route(
+            "/{id}/menus/import",
+            get(imports::preview).post(imports::apply),
+        )
+        .route("/{id}/menus/import/inspect", post(imports::inspect))
         .route(
             "/{id}/menus/{menu}",
             get(menus::get).put(menus::update).delete(menus::delete),

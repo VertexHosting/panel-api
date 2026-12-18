@@ -19,4 +19,6 @@ A guest can be running even when setup failed. Check the installer output before
 
 Save a copy of important files first. Open **Provisioning → Reinstall**, select a trusted package, review its variables and confirm the instance name. Use **Run installer** and check the new output before starting another operation.
 
+Leave **Replace existing menus** off to keep your edits. Turn it on and confirm any replacements to import the package's menus after setup succeeds. If setup fails or someone edits the affected menus while it runs, vPanel keeps the existing menus. You can [import menus separately](/help/blueprints) once setup is complete.
+
 > **Reinstall runs the script as root.** It starts the existing guest, stops the managed app and may overwrite files. The existing image and allocations stay in place. Check the guest port again if the new version uses a different one.
