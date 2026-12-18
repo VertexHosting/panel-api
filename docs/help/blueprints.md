@@ -18,7 +18,14 @@ If you change the variable during deployment, check the guest port too. Each dec
 
 ## Include a custom menu
 
-In **Files**, create `Scripts/Kernel.sh` containing `uname -r`. Append this to **Blueprint.toml**.
+1. In the package editor, open **Menus → New menu**. Choose **Instance**, name the menu **System** and choose **Create menu**.
+2. Choose **Add item → Read-only text** and enter **Kernel release** as the name.
+3. Keep **Create a new script** selected. Enter `Scripts/Kernel.sh` as the path and `uname -r` as the shell script. Choose **Add item**.
+4. Choose **Validate** to check the package. Previews never run scripts. Use the options beside a menu or item to edit, reorder or remove it.
+
+Leave the path blank to generate a filename under `Scripts/Menus/`. You can also choose an existing script. **Make a copy** lets you change a shared script for one item. Editing the original in **Files** changes all linked items. Removing an item leaves its file in the package.
+
+The editor writes these entries in **Blueprint.toml** automatically.
 
 ```toml
 [[menus]]
@@ -41,9 +48,9 @@ An application-only package replaces menus for the blueprint app. An instance-on
 
 Only import packages you trust. Scripts can run as root inside the guest, and any helper files they use must already be installed.
 
-Use `scope = "application"` to start scripts in the installed application's working directory. Both scopes run scripts as guest root. Review scripts before sharing a menu. Even opening a menu runs its getters.
+## Add a switch
 
-For an editable switch, use `type = "bool"`. The same script handles reading and saving. This example stores a flag in the application's working directory.
+Choose **Application** as the menu scope and **Switch** as the item type. A single script handles reading and saving. This example stores a flag in the application's working directory. Review scripts before sharing a menu. Even opening an installed menu runs its getters as guest root.
 
 ```sh
 case "$1" in
