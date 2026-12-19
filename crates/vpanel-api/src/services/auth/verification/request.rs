@@ -28,10 +28,15 @@ impl AuthService {
         validation::existing_password(&password)?;
 
         self.limits
-            .check("email-change", &principal.user_id.to_string(), 3, 900)
+            .check(
+                "email-change",
+                &principal.session()?.user_id.to_string(),
+                3,
+                900,
+            )
             .await?;
 
-        let user = users::by_id(&self.pool, principal.user_id)
+        let user = users::by_id(&self.pool, principal.session()?.user_id)
             .await?
             .ok_or(Error::Unauthorized)?;
         let stored_hash = user.password_hash.clone();

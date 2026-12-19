@@ -6,9 +6,10 @@ use crate::{
     extractors::{pagination::Pagination, path::SnowflakePath, permissions::Require},
     permissions::Permission,
     response::{ApiError, ApiResponse},
+    services::vnode_locations::PublicLocation,
     state::AppState,
 };
-use axum::extract::State;
+use axum::extract::{Query, State, rejection::QueryRejection};
 use serde::Serialize;
 
 pub use self::{
@@ -59,4 +60,42 @@ pub async fn get(
     let record = state.services.vnode_locations.get(id).await?;
 
     Ok(ApiResponse::ok(record.into()))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectoryQuery {
+    country_code: Option<String>,
+    city: Option<String>,
+    before: Option<String>,
+    limit: Option<i64>,
+}
+
+#[derive(Serialize)]
+pub struct Directory {
+    locations: Vec<PublicLocation>,
+    next_cursor: Option<String>,
+}
+
+pub async fn directory(
+    State(state): State<AppState>,
+    query: Result<Query<DirectoryQuery>, QueryRejection>,
+) -> Result<ApiResponse<Directory>, ApiError> {
+    let Query(query) = query.map_err(|_| ApiError::BadRequest("Invalid location filters"))?;
+    let page = Pagination::new(query.before.as_deref(), query.limit)?;
+    let mut locations = state
+        .services
+        .vnode_locations
+        .public_list(page.before, page.limit + 1, query.country_code, query.city)
+        .await?;
+    let more = locations.len() > page.limit as usize;
+    locations.truncate(page.limit as usize);
+    let next_cursor = locations
+        .last()
+        .filter(|_| more)
+        .map(|location| location.id.clone());
+    Ok(ApiResponse::ok(Directory {
+        locations,
+        next_cursor,
+    }))
 }

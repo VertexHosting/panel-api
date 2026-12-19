@@ -1,6 +1,6 @@
 pub mod menu_imports;
-pub mod preferences;
 pub mod menus;
+pub mod preferences;
 
 use super::Transaction;
 use sqlx::{Executor, Postgres};
@@ -24,18 +24,20 @@ pub struct Instance {
     pub label: String,
     pub maintenance_mode: bool,
     pub is_favorite: bool,
+    pub suspended: bool,
 }
 
 #[derive(Clone, Copy)]
 pub enum Viewer {
-    Admin(i64),
+    Admin(Option<i64>),
     Workspace(i64),
 }
 
 impl Viewer {
-    fn user_id(self) -> i64 {
+    fn user_id(self) -> Option<i64> {
         match self {
-            Self::Admin(user) | Self::Workspace(user) => user,
+            Self::Admin(user) => user,
+            Self::Workspace(user) => Some(user),
         }
     }
 
@@ -236,26 +238,56 @@ pub async fn favorite(
     instance_id: i64,
 ) -> Result<(), sqlx::Error> {
     if fav {
-        sqlx::query(r#"
+        sqlx::query(
+            r#"
                 INSERT INTO instance_favorites (user_id, instance_id)
                 VALUES ($1, $2)
                 ON CONFLICT DO NOTHING
-            "#)
-            .bind(user_id)
-            .bind(instance_id)
-            .execute(pool)
-            .await?;
+            "#,
+        )
+        .bind(user_id)
+        .bind(instance_id)
+        .execute(pool)
+        .await?;
     } else {
-        sqlx::query(r#"
+        sqlx::query(
+            r#"
                 DELETE FROM instance_favorites
                 WHERE user_id = $1
                 AND instance_id = $2
-            "#)
-            .bind(user_id)
-            .bind(instance_id)
-            .execute(pool)
-            .await?;
+            "#,
+        )
+        .bind(user_id)
+        .bind(instance_id)
+        .execute(pool)
+        .await?;
     }
 
     Ok(())
+}
+
+pub async fn suspended(pool: &sqlx::PgPool, id: i64) -> Result<Option<bool>, sqlx::Error> {
+    sqlx::query_scalar("SELECT suspended_at IS NOT NULL FROM instances WHERE id = $1")
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+}
+
+pub async fn manage_suspension(
+    tx: &mut Transaction<'_>,
+    instance_id: i64,
+    suspend: bool,
+) -> Result<Option<(i64, String)>, sqlx::Error> {
+    sqlx::query_as(
+        r#"
+        UPDATE instances
+        SET suspended_at = CASE WHEN $2 THEN COALESCE(suspended_at, NOW()) END
+        WHERE id = $1
+        RETURNING vnode_id, remote_id
+        "#,
+    )
+    .bind(instance_id)
+    .bind(suspend)
+    .fetch_optional(&mut **tx)
+    .await
 }

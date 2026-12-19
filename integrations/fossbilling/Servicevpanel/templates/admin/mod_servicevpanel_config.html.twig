@@ -1,0 +1,58 @@
+<div class="card-body">
+    <form method="post" action="{{ 'product/update_config'|api_url }}" {{ fb_api_form({message: 'vPanel settings saved'|trans}) }}>
+        <input type="hidden" name="id" value="{{ product.id }}">
+        <h3 class="card-title mb-1">{{ 'Instance plan'|trans }}</h3>
+        <p class="text-secondary">{{ 'Each order creates one instance. vPanel picks an available node in your chosen location.'|trans }}</p>
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label class="form-label" for="vp-location">{{ 'Location ID'|trans }}</label>
+                <input class="form-control" id="vp-location" name="config[location_id]" required inputmode="numeric" pattern="[1-9][0-9]{0,18}" placeholder="123456789012345678" value="{{ product.config.location_id|default('')|e('html_attr') }}">
+            </div>
+            <div class="col-md-6">
+                <label class="form-label" for="vp-kind">{{ 'Instance type'|trans }}</label>
+                <select class="form-select" id="vp-kind" name="config[kind]">
+                    <option value="container">{{ 'Container'|trans }}</option>
+                    <option value="virtual-machine" {% if product.config.kind|default('') == 'virtual-machine' %}selected{% endif %}>{{ 'Virtual machine'|trans }}</option>
+                </select>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label" for="vp-image">{{ 'Image'|trans }}</label>
+                <input class="form-control" id="vp-image" name="config[image]" required value="{{ product.config.image|default('debian/13')|e('html_attr') }}">
+            </div>
+            <div class="col-md-6">
+                <label class="form-label" for="vp-arch">{{ 'Architecture'|trans }}</label>
+                <input class="form-control" id="vp-arch" name="config[architecture]" placeholder="{{ 'Automatic'|trans }}" value="{{ product.config.architecture|default('')|e('html_attr') }}">
+            </div>
+            {% for key, field in {cpu: ['CPU cores'|trans, 1], memory_mib: ['Memory (MiB)'|trans, 1024], disk_mib: ['Disk (MiB)'|trans, 10240]} %}
+                <div class="col-md-4">
+                    <label class="form-label" for="vp-{{ key }}">{{ field[0] }}</label>
+                    <input class="form-control" type="number" min="1" step="1" id="vp-{{ key }}" name="config[{{ key }}]" required value="{{ product.config[key]|default(field[1])|e('html_attr') }}">
+                </div>
+            {% endfor %}
+        </div>
+        <hr class="my-4">
+        <h3 class="card-title mb-1">{{ 'Blueprint and networking'|trans }}</h3>
+        <p class="text-secondary">{{ 'Leave the blueprint blank for a plain instance. Keep passwords and API keys out of product settings.'|trans }}</p>
+        <div class="row g-3">
+            <div class="col-md-5">
+                <label class="form-label" for="vp-blueprint">{{ 'Stored blueprint ID'|trans }}</label>
+                <input class="form-control" id="vp-blueprint" name="config[blueprint_id]" inputmode="numeric" pattern="[1-9][0-9]{0,18}" placeholder="{{ 'Optional'|trans }}" value="{{ product.config.blueprint_id|default('')|e('html_attr') }}">
+            </div>
+            <div class="col-md-7">
+                <label class="form-label" for="vp-hash">{{ 'Blueprint SHA-256'|trans }}</label>
+                <input class="form-control" id="vp-hash" name="config[blueprint_sha256]" pattern="[a-fA-F0-9]{64}" placeholder="{{ 'Optional, locks this plan to one package'|trans }}" value="{{ product.config.blueprint_sha256|default('')|e('html_attr') }}">
+            </div>
+            <div class="col-12">
+                <label class="form-label" for="vp-variables">{{ 'Blueprint variables'|trans }}</label>
+                <textarea class="form-control font-monospace" id="vp-variables" name="config[variables]" rows="2" spellcheck="false">{{ product.config.variables|default('{}')|e }}</textarea>
+                <div class="form-text">{{ 'Use quoted values, for example'|trans }} <code>{"PORT":"8080"}</code></div>
+            </div>
+            <div class="col-12">
+                <label class="form-label" for="vp-ports">{{ 'Public ports'|trans }}</label>
+                <textarea class="form-control font-monospace" id="vp-ports" name="config[ports]" rows="3" spellcheck="false">{{ product.config.ports|default('[]')|e }}</textarea>
+                <div class="form-text">{{ 'Use [] to keep the instance private. For automatic port allocation, try'|trans }} <code>[{"name":"web","protocol":"tcp","guest_port":8080}]</code></div>
+            </div>
+        </div>
+        <button class="btn btn-primary mt-4" type="submit">{{ 'Save plan'|trans }}</button>
+    </form>
+</div>

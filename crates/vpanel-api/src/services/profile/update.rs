@@ -26,7 +26,7 @@ impl ProfileService {
         }
 
         let mut transaction = auth::begin(&self.pool).await?;
-        let current = users::lock(&mut transaction, principal.user_id)
+        let current = users::lock(&mut transaction, principal.session()?.user_id)
             .await?
             .ok_or(Error::Unauthorized)?;
         ensure_available(&current)?;

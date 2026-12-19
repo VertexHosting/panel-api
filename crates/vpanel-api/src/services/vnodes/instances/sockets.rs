@@ -1,5 +1,6 @@
 use super::{Scope, valid_id};
 use crate::{
+    db::instances,
     permissions::Permission::{self, *},
     response::ApiError,
     services::{
@@ -57,7 +58,7 @@ impl Access {
             .actor_in(&mut tx, &self.principal)
             .await?;
         let owner = self.scope.viewer(&actor)?;
-        let row = crate::db::instances::get(&mut *tx, self.id, owner)
+        let row = instances::get(&mut *tx, self.id, owner)
             .await
             .map_err(|_| ApiError::Unavailable)?;
         tx.commit().await.map_err(|_| ApiError::Unavailable)?;
@@ -144,14 +145,23 @@ async fn relay(
     loop {
         tokio::select! {
             _=verify.tick()=>if !matches!(timeout(wait,access.active()).await,Ok(Ok(true))){break},
-            message=client.recv()=>{
-                let frame=match message {
-                    Some(Ok(Message::Binary(data)))=>Frame::Binary(data),
-                    Some(Ok(Message::Text(text)))=>Frame::Text(text.to_string().into()),
-                    Some(Ok(Message::Ping(_)|Message::Pong(_)))=>continue,
-                    _=>break,
+            message = client.recv() => {
+                let frame = match message {
+                    Some(Ok(Message::Binary(data))) => Frame::Binary(data),
+                    Some(Ok(Message::Text(text))) => Frame::Text(text.to_string().into()),
+                    Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
+                    _ => break,
                 };
-                if !matches!(timeout(wait,node.send(frame)).await,Ok(Ok(()))){break;}
+                // A suspension can land between the periodic permission checks.
+                if access.scope == Scope::Workspace {
+                    let suspended = instances::suspended(access.service.context.pool(), access.id);
+                    if !matches!(timeout(wait, suspended).await, Ok(Ok(Some(false)))) {
+                        break;
+                    }
+                }
+                if !matches!(timeout(wait, node.send(frame)).await, Ok(Ok(()))) {
+                    break;
+                }
             }
             message=node.next()=>{
                 let frame=match message {

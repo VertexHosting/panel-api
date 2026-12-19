@@ -1,0 +1,8 @@
+{
+    "id": "servicevpanel",
+    "type": "mod",
+    "name": "vPanel",
+    "description": "Provision and manage vPanel instances from FOSSBilling orders.",
+    "version": "0.1.0",
+    "minimum_fossbilling_version": "0.8.9"
+}

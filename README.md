@@ -140,6 +140,11 @@ The API embeds these files at compile time. Rebuild and restart it after edits.
 Responses include a kaomoji `code`, numeric HTTP `status` and `data`.
 Errors provide `data.message`. See [authentication](docs/auth.md) for registration,
 login, verification, recovery, profile and session routes.
+Create a [panel API key](docs/auth.md#api-keys) under **Admin → API keys**
+for shared services such as billing. Use **Security → API keys** for personal scripts.
+
+The [FOSSBilling module](integrations/fossbilling/Servicevpanel/README.md) connects
+orders to vPanel for automatic placement, account assignment and suspension.
 
 ## Postman
 

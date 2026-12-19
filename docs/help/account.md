@@ -17,3 +17,12 @@ Choose **Password** in [Security](/security) while signed in. If you’re locked
 Open [Sessions](/sessions) and look for **This device**. Compare the browser, address and last activity before choosing **Sign out** on another session. A VPN or shared network can change the address you see.
 
 > **Don’t recognise a session?** Sign it out and change your password. **Sign out all devices** also signs out the browser you’re using now.
+
+## Create a personal API key
+
+1. Open [Security](/security) and choose **Create key** under **API keys**. If the button is missing, ask an administrator for the `api_keys.create` permission.
+2. Name the integration and choose an expiry. Select only the actions it needs. **View my instances** gives read access to your own and shared inventory. **Basic provisioning** lets the integration create instances and see panel-wide inventory.
+3. Use **Review selected** to check the permissions. Panel-wide actions can affect other people’s instances. Enter your current password and choose **Create key**.
+4. Copy the key into the integration's secret settings before closing the dialog. You can only see the full key once.
+
+To rotate a key, create its replacement, switch the integration over, then **Revoke** the old key. Signing out leaves keys active. Changing or resetting your password or confirming an email change revokes all your personal keys.

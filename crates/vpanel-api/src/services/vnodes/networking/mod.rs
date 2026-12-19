@@ -257,7 +257,7 @@ impl VNodeService {
             "name": name,
         });
         let event = |action| Change {
-            actor_id: principal.user_id,
+            actor: *principal,
             resource: "vnode",
             resource_id: id,
             action,
@@ -281,9 +281,7 @@ impl VNodeService {
         };
         let audit = async {
             let mut transaction = self.context.pool().begin().await?;
-            self.context
-                .record(&mut transaction, event(action))
-                .await?;
+            self.context.record(&mut transaction, event(action)).await?;
             transaction.commit().await?;
             Ok::<_, Error>(())
         }

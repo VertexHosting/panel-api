@@ -12,25 +12,24 @@ pub async fn lock(transaction: &mut Transaction<'_>) -> Result<(), sqlx::Error> 
     Ok(())
 }
 
-pub async fn session_active(
+pub async fn active_scope(
     transaction: &mut Transaction<'_>,
     user_id: i64,
     session_id: i64,
-) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
+) -> Result<Option<crate::db::auth::sessions::TokenScope>, sqlx::Error> {
+    sqlx::query_as(
         r#"
-        SELECT EXISTS (
-            SELECT 1 FROM session_tokens AS session
+            SELECT session.key_permissions, session.key_instance_permissions
+            FROM session_tokens AS session
             JOIN users AS account ON account.id = session.user_id
             WHERE session.id = $1 AND session.user_id = $2 AND session.expires_at > clock_timestamp()
                 AND account.deleted_at IS NULL AND account.acc_disabled_at IS NULL
                 AND account.email_verified_at IS NOT NULL
-        )
         "#,
     )
     .bind(session_id)
     .bind(user_id)
-    .fetch_one(&mut **transaction)
+    .fetch_optional(&mut **transaction)
     .await
 }
 

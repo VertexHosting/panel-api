@@ -17,6 +17,8 @@ pub struct Input {
     pub endpoint: String,
     pub api_token: SecretString,
     pub maintenance_mode: bool,
+    pub load_offset: i16,
+    pub accepts_deployments: bool,
 }
 
 impl VNodeService {
@@ -24,6 +26,7 @@ impl VNodeService {
         // 1. Validate input, including private-network checks before opening the transaction.
         let label = validation::label(&input.label)?;
         let description = validation::description(input.description)?;
+        super::validate_load_offset(input.load_offset)?;
         let endpoint = validation::endpoint(&input.endpoint).await?;
         validation::token(&input.api_token)?;
 
@@ -44,11 +47,13 @@ impl VNodeService {
             &mut transaction,
             mutations::NewVNode {
                 id,
-                actor_id: principal.user_id,
+                actor_id: principal.user_id(),
                 metadata: mutations::Input {
                     location_id: input.location_id,
                     label: &label,
                     description: description.as_deref(),
+                    load_offset: input.load_offset,
+                    accepts_deployments: input.accepts_deployments,
                 },
                 endpoint: &endpoint,
                 encrypted_token: &encrypted,
@@ -59,8 +64,8 @@ impl VNodeService {
 
         // 3. Whitelist audit metadata; credentials and ciphertext never enter the event.
         self.context.record(&mut transaction, Change {
-            actor_id: principal.user_id, resource: "vnode", resource_id: id,
-            action: "vnode.created", details: json!({"location_id": input.location_id.to_string(), "endpoint": endpoint, "label": label}),
+            actor: *principal, resource: "vnode", resource_id: id,
+            action: "vnode.created", details: json!({"location_id": input.location_id.to_string(), "endpoint": endpoint, "label": label, "load_offset": input.load_offset, "accepts_deployments": input.accepts_deployments}),
         }).await?;
 
         transaction.commit().await?;

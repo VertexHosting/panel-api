@@ -21,7 +21,7 @@ impl ProfileService {
         let new_hash = self.passwords.hash(new_password).await?;
 
         let mut transaction = auth::begin(&self.pool).await?;
-        let current = users::lock(&mut transaction, principal.user_id)
+        let current = users::lock(&mut transaction, principal.session()?.user_id)
             .await?
             .ok_or(Error::Unauthorized)?;
         ensure_available(&current)?;
@@ -45,7 +45,7 @@ impl ProfileService {
 
         let mut transaction = auth::begin(&self.pool).await?;
         crate::db::roles::access::lock(&mut transaction).await?;
-        let current = users::lock(&mut transaction, principal.user_id)
+        let current = users::lock(&mut transaction, principal.session()?.user_id)
             .await?
             .ok_or(Error::Unauthorized)?;
         ensure_available(&current)?;
@@ -75,7 +75,7 @@ impl ProfileService {
         Ok(())
     }
 
-    async fn verify_password(
+    pub(crate) async fn verify_password(
         &self,
         principal: &Principal,
         password: String,
@@ -83,7 +83,7 @@ impl ProfileService {
         self.limits
             .check(
                 "sensitive-operation",
-                &principal.user_id.to_string(),
+                &principal.session()?.user_id.to_string(),
                 10,
                 900,
             )

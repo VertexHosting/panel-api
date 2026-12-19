@@ -72,7 +72,7 @@ impl ThemeService {
 
         themes::insert(&mut tx, id, filename, package, &theme).await?;
         self.context.record(&mut tx, Change {
-            actor_id: user.user_id,
+            actor: *user,
             resource: "theme",
             resource_id: id,
             action: "theme.imported",
@@ -103,7 +103,7 @@ impl ThemeService {
             ));
         }
         self.context.record(&mut tx, Change {
-            actor_id: user.user_id,
+            actor: *user,
             resource: "theme",
             resource_id: id,
             action: "theme.replaced",
@@ -125,7 +125,7 @@ impl ThemeService {
             .record(
                 &mut tx,
                 Change {
-                    actor_id: user.user_id,
+                    actor: *user,
                     resource: "theme",
                     resource_id: id,
                     action: "theme.deleted",

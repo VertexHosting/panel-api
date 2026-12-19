@@ -7,9 +7,9 @@ use crate::{
     permissions::Permission,
     response::{ApiError, ApiResponse},
     services::vnodes::instances::{
-        Assignment, Create, Filter, Import, Page, Registration, Scope, Summary, favorite,
+        Assignment, Create, Filter, Import, Page, Proposal, Registration, Scope, Summary, favorite,
         preferences::{Preference, Primary, Rename},
-        sockets,
+        sockets, suspension,
     },
     state::AppState,
 };
@@ -98,10 +98,41 @@ pub async fn get(
     Ok(ApiResponse::ok(Summary::new(row, scope, &actor)?))
 }
 
+pub async fn preview_placement(
+    State(state): State<AppState>,
+    Member(actor): Member,
+    Json(input): Json<Create>,
+) -> Result<ApiResponse<Proposal>, ApiError> {
+    Ok(ApiResponse::ok(
+        state
+            .services
+            .vnodes
+            .preview_placement(&actor, &input)
+            .await?,
+    ))
+}
+
+pub async fn place(
+    State(state): State<AppState>,
+    Member(actor): Member,
+    request: Request,
+) -> Result<ApiResponse<Summary>, ApiError> {
+    create_on(state, actor, None, request).await
+}
+
 pub async fn create(
     State(state): State<AppState>,
     Member(actor): Member,
     SnowflakePath(id): SnowflakePath,
+    request: Request,
+) -> Result<ApiResponse<Summary>, ApiError> {
+    create_on(state, actor, Some(id), request).await
+}
+
+async fn create_on(
+    state: AppState,
+    actor: crate::services::access::Actor,
+    id: Option<i64>,
     request: Request,
 ) -> Result<ApiResponse<Summary>, ApiError> {
     let input = if blueprint::is_upload(&request) {
@@ -119,7 +150,7 @@ pub async fn create(
         state
             .services
             .vnodes
-            .register_instance(actor, id, Registration::New(input))
+            .register_instance(actor, id, Registration::New(Box::new(input)))
             .await
     });
     Ok(ApiResponse::accepted(
@@ -137,7 +168,7 @@ pub async fn import(
         state
             .services
             .vnodes
-            .register_instance(actor, id, Registration::Existing(input))
+            .register_instance(actor, Some(id), Registration::Existing(input))
             .await?,
     ))
 }
@@ -206,8 +237,10 @@ pub async fn request(
             .guest_socket(actor, scope, id, path, query, upgrade)
             .await;
     }
-    if request.method() == Method::POST && matches!(path.as_str(), "start" | "stop" | "restart") {
-        // A disconnected browser must not interrupt a restart after shutdown.
+    if request.method() == Method::POST
+        && matches!(path.as_str(), "start" | "stop" | "force-stop" | "restart")
+    {
+        // Finish power changes even if the browser disconnects.
         let service = service.clone();
         return tokio::spawn(async move {
             if path == "restart" {
@@ -274,4 +307,22 @@ pub async fn favorite<const FAV: bool>(
         true => Ok(ApiResponse::ok("Instance added to favorites")),
         false => Ok(ApiResponse::ok("Instance removed from favorites")),
     }
+}
+
+pub async fn suspend<const SUSPEND: bool>(
+    State(state): State<AppState>,
+    Member(actor): Member,
+    SnowflakePath(instance_id): SnowflakePath,
+) -> Result<ApiResponse<&'static str>, ApiError> {
+    let service = state.services.vnodes.clone();
+    let input = suspension::Input {
+        suspend: SUSPEND,
+        instance_id,
+    };
+    // Finish the shutdown even if the admin navigates away.
+    tokio::spawn(async move { service.suspension(actor, input).await })
+        .await
+        .map_err(|_| ApiError::Internal)??;
+
+    Ok(ApiResponse::ok("Instance suspension updated"))
 }

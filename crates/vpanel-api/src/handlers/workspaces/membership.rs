@@ -45,7 +45,7 @@ pub async fn invite(
         .limits
         .check(
             "workspace-invite",
-            &actor.principal.user_id.to_string(),
+            &actor.principal.session()?.user_id.to_string(),
             30,
             600,
         )
@@ -66,7 +66,7 @@ pub async fn inbox(
         state
             .services
             .workspaces
-            .invitations(actor.principal.user_id)
+            .invitations(actor.principal.session()?.user_id)
             .await?,
     ))
 }

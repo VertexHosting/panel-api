@@ -1,10 +1,11 @@
-use super::{Error, UserService, access};
+use super::{Error, UserService};
 use crate::{
     db::{
+        audit,
         auth::{admin, users},
         workspaces,
     },
-    permissions::{Permission, role::Kind},
+    permissions::Permission,
     services::{
         auth::{validation, verification::Purpose},
         sessions::Principal,
@@ -40,9 +41,13 @@ impl UserService {
         let name = validation::name(&input.name)?;
         let username = validation::username(&input.username)?;
         let email = validation::email(&input.email)?;
+        let source = match *principal {
+            Principal::User(session) => session.user_id.to_string(),
+            Principal::PanelKey(id) => format!("panel-key-{id}"),
+        };
         self.auth
             .limits
-            .check("admin-create", &principal.user_id.to_string(), 30, 900)
+            .check("admin-create", &source, 30, 900)
             .await?;
 
         let (hash, purpose) = match input.password {
@@ -61,13 +66,9 @@ impl UserService {
             .begin_admin_mutation(principal, Permission::UsersCreate)
             .await?;
         actor.require(Permission::UsersView)?;
-        let everyone = actor
-            .access
-            .roles
-            .iter()
-            .find(|role| role.kind == Kind::Everyone)
-            .ok_or(access::Error::Uninitialized)?;
-        actor.ensure_below(everyone.position)?;
+        if matches!(principal, Principal::User(_)) {
+            actor.ensure_can_create_user()?;
+        }
 
         let id = self.ids.next()?;
         users::create(
@@ -181,7 +182,12 @@ impl UserService {
         self.commit(tx, principal, id, action).await
     }
 
-    pub async fn delete(&self, principal: &Principal, id: i64) -> Result<(), Error> {
+    pub async fn delete(
+        &self,
+        principal: &Principal,
+        id: i64,
+        soft_delete: bool,
+    ) -> Result<(), Error> {
         let (mut tx, _) = self.target(principal, id, Permission::UsersDelete).await?;
         if workspaces::owns(&mut tx, id).await? {
             return Err(Error::Forbidden(
@@ -190,8 +196,30 @@ impl UserService {
         }
         workspaces::clear_user(&mut tx, id).await?;
         admin::clear_roles(&mut tx, id).await?;
-        users::soft_delete(&mut tx, id).await?;
         Self::invalidate(&mut tx, id).await?;
-        self.commit(tx, principal, id, "user.deleted").await
+        if soft_delete {
+            users::soft_delete(&mut tx, id).await?;
+        } else {
+            users::hard_delete(&mut tx, id).await?;
+        }
+
+        // A hard-deleted user can no longer be the target of a foreign key.
+        audit::record(
+            &mut tx,
+            audit::Event {
+                id: self.ids.next()?,
+                actor_id: Some(principal.session()?.user_id),
+                target_user_id: soft_delete.then_some(id),
+                role_id: None,
+                action: "user.deleted",
+                metadata: serde_json::json!({
+                    "user_id": id.to_string(),
+                    "soft_delete": soft_delete,
+                }),
+            },
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
     }
 }

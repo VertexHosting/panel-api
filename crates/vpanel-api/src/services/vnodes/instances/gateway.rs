@@ -32,8 +32,33 @@ fn operation(method: &Method, path: &str) -> Result<Operation, ApiError> {
         ("GET", ["status"]) => (InstancesView, "status"),
         ("GET", ["details"]) => (InstancesDetails, "details"),
         ("GET", ["stats"]) => (InstancesStats, "stats"),
+        ("GET", ["backups"]) => (InstancesBackupsView, "backups"),
+        ("POST", ["backups"]) => (InstancesBackupsCreate, "instance.backup_requested"),
+        ("POST", ["backups", "slots"]) => (
+            InstancesBackupSlots,
+            "instance.backup_slot_create_requested",
+        ),
+        ("PUT", ["backups", "slots", slot]) if valid_id(slot) => (
+            InstancesBackupSlots,
+            "instance.backup_slot_update_requested",
+        ),
+        ("DELETE", ["backups", "slots", slot]) if valid_id(slot) => (
+            InstancesBackupSlots,
+            "instance.backup_slot_delete_requested",
+        ),
+        ("GET", ["backups", key, "download"]) if valid_id(key) => (
+            InstancesBackupsDownload,
+            "instance.backup_download_requested",
+        ),
+        ("POST", ["backups", key, "restore"]) if valid_id(key) => {
+            (InstancesBackupsRestore, "instance.backup_restore_requested")
+        }
+        ("DELETE", ["backups", key]) if valid_id(key) => {
+            (InstancesBackupsDelete, "instance.backup_delete_requested")
+        }
         ("POST", ["start"]) => (InstancesStart, "instance.start_requested"),
         ("POST", ["stop"]) => (InstancesStop, "instance.stop_requested"),
+        ("POST", ["force-stop"]) => (InstancesForceStop, "instance.force_stop_requested"),
         ("DELETE", [""]) => (InstancesDelete, "instance.delete_requested"),
         ("DELETE", ["registration"]) => (InstancesForget, "instance.unregister_requested"),
         ("PATCH", ["resources"]) => (InstancesResources, "instance.resize_requested"),
@@ -115,7 +140,9 @@ impl VNodeService {
             return Err(ApiError::Forbidden("Administrator access required"));
         }
         let reading = method == Method::GET;
-        let (row, node) = if reading {
+        // Downloading a historical archive is sensitive. Audit it with the other changes.
+        let backup_download = matches!(op.permission, InstancesBackupsDownload);
+        let (row, node) = if reading && !backup_download {
             let row = self.instance(&actor, scope, id).await?;
             authorize(&actor, scope, &row, op.permission)?;
             let node = self.connect(&self.credentials(row.vnode_id).await?).await?;
@@ -155,7 +182,8 @@ impl VNodeService {
             let pairs = url::form_urlencoded::parse(query.as_bytes()).collect::<Vec<_>>();
             outgoing = outgoing.query(&pairs);
         }
-        let transfer = matches!(path.as_str(), "files/upload" | "files/download" | "files");
+        let transfer =
+            backup_download || matches!(path.as_str(), "files/upload" | "files/download" | "files");
         if path == "files/upload" {
             outgoing = outgoing.body(reqwest::Body::wrap_stream(
                 request.into_body().into_data_stream(),
@@ -191,14 +219,60 @@ impl VNodeService {
                 })
             })?;
         let status = result.status();
-        if status == StatusCode::OK && path == "files/download" {
+        if path.is_empty() && status == StatusCode::CONFLICT {
+            let reason = Connection::decode::<Value>(result, status)
+                .await
+                .ok()
+                .and_then(|v| v.data);
+            return Err(ApiError::Conflict(
+                if reason.as_ref().and_then(|data| data["reason"].as_str())
+                    == Some("backups_present")
+                {
+                    "Download any backups you want to keep, then delete them before deleting this instance."
+                } else {
+                    "Stop the instance and wait for any active operations before deleting it."
+                },
+            ));
+        }
+        if path == "backups" || path.starts_with("backups/") {
+            backup_status(&method, &path, status)?;
+        }
+        if path == "force-stop" {
+            if matches!(
+                status,
+                StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED
+            ) {
+                return Err(ApiError::ResourceNotFound(
+                    "Check that the instance exists and the installed vNode version supports force stop.",
+                ));
+            }
+            if status.is_success() && status != StatusCode::NO_CONTENT {
+                return Err(ApiError::Node(Failure::Unconfirmed));
+            }
+        }
+        if status == StatusCode::OK && (path == "files/download" || backup_download) {
+            if backup_download
+                && !result
+                    .headers()
+                    .get(header::CONTENT_TYPE)
+                    .is_some_and(|h| h == "application/gzip")
+            {
+                return Err(ApiError::Node(Failure::InvalidResponse));
+            }
             let size = result
                 .content_length()
                 .ok_or(ApiError::Node(Failure::InvalidResponse))?;
+            let disposition = if backup_download {
+                let key = path.split('/').nth(1).ok_or(ApiError::NotFound)?;
+                format!("attachment; filename=backup-{key}.tar.gz")
+            } else {
+                "attachment".to_owned()
+            };
             return Ok((
                 [
                     (header::CONTENT_TYPE, "application/octet-stream".to_owned()),
-                    (header::CONTENT_DISPOSITION, "attachment".to_owned()),
+                    (header::CONTENT_DISPOSITION, disposition),
+                    (header::CACHE_CONTROL, "private, no-store".to_owned()),
                     (header::CONTENT_LENGTH, size.to_string()),
                 ],
                 Body::from_stream(result.bytes_stream()),
@@ -326,4 +400,46 @@ pub(super) async fn decode(response: reqwest::Response, reading: bool) -> Result
         _ if reading => Err(Failure::Unavailable.into()),
         _ => Err(Failure::Unconfirmed.into()),
     }
+}
+
+fn backup_status(method: &Method, path: &str, status: StatusCode) -> Result<(), ApiError> {
+    use StatusCode as S;
+    match status {
+        S::NOT_FOUND | S::METHOD_NOT_ALLOWED => {
+            return Err(ApiError::ResourceNotFound(
+                "Backup unavailable. Check that the instance and backup exist and vNode supports backups.",
+            ));
+        }
+        S::CONFLICT if path.starts_with("backups/slots") => {
+            return Err(ApiError::Conflict(
+                "Only empty slots can be changed. Each instance can have up to 100 slots.",
+            ));
+        }
+        S::CONFLICT => {
+            return Err(ApiError::Conflict(
+                "Check the slot and wait for active jobs to finish. Creating or restoring a backup needs a running instance.",
+            ));
+        }
+        S::BAD_REQUEST | S::UNPROCESSABLE_ENTITY => {
+            return Err(ApiError::BadRequest(
+                "Check the backup name, size and file selection.",
+            ));
+        }
+        S::INTERNAL_SERVER_ERROR | S::SERVICE_UNAVAILABLE => {
+            return Err(ApiError::Conflict(
+                "vNode could not access the backup. Check backup storage on the node.",
+            ));
+        }
+        _ => {}
+    }
+    let expected = match (method.as_str(), path) {
+        ("POST", "backups/slots") => S::CREATED,
+        ("POST", _) => S::ACCEPTED,
+        ("DELETE", _) => S::NO_CONTENT,
+        _ => S::OK,
+    };
+    if status.is_success() && status != expected {
+        return Err(ApiError::Node(Failure::Unconfirmed));
+    }
+    Ok(())
 }

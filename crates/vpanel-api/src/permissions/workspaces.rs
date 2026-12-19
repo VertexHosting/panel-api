@@ -38,7 +38,17 @@ const DEFAULT_GUEST: &[Permission] = &[
 ];
 
 // These actions require explicit grants even on an existing installation.
-const OPT_IN: &[Permission] = &[InstancesProvisioning, InstancesReinstall, InstancesDelete];
+const OPT_IN: &[Permission] = &[
+    InstancesProvisioning,
+    InstancesReinstall,
+    InstancesDelete,
+    InstancesForceStop,
+    InstancesBackupsView,
+    InstancesBackupsCreate,
+    InstancesBackupsDownload,
+    InstancesBackupsRestore,
+    InstancesBackupsDelete,
+];
 
 pub fn supports(permission: Permission) -> bool {
     DEFAULT_GUEST
@@ -107,6 +117,13 @@ pub fn validate(mask: &Bitfield) -> Result<(), Error> {
 
 const DEPENDENCIES: &[(Permission, Permission)] = &[
     (InstancesFilesWrite, InstancesFilesRead),
+    (InstancesBackupsCreate, InstancesBackupsView),
+    (InstancesBackupsCreate, InstancesFilesRead),
+    (InstancesBackupsDownload, InstancesBackupsView),
+    (InstancesBackupsDownload, InstancesFilesRead),
+    (InstancesBackupsRestore, InstancesBackupsView),
+    (InstancesBackupsRestore, InstancesFilesWrite),
+    (InstancesBackupsDelete, InstancesBackupsView),
     (InstancesAgentManage, InstancesAgentView),
     (InstancesAppsManage, InstancesAppsView),
     (InstancesAppsPower, InstancesAppsView),

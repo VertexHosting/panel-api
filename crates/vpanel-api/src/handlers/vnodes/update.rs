@@ -13,8 +13,10 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
+    accepts_deployments: Option<bool>,
     location_id: Option<Snowflake>,
     label: Option<String>,
+    load_offset: Option<i16>,
     #[serde(default)]
     description: Patch<String>,
 }
@@ -34,6 +36,8 @@ pub async fn update(
             update::Input {
                 location_id: input.location_id.map(|id| id.0),
                 label: input.label,
+                load_offset: input.load_offset,
+                accepts_deployments: input.accepts_deployments,
                 description: input.description,
             },
         )

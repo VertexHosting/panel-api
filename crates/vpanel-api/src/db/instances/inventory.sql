@@ -15,7 +15,8 @@ SELECT
     g.permissions,
     g.allowed,
     g.denied,
-    f.instance_id IS NOT NULL AS is_favorite
+    f.instance_id IS NOT NULL AS is_favorite,
+    i.suspended_at IS NOT NULL AS suspended
 FROM instances i
 JOIN vnodes n ON n.id = i.vnode_id
 LEFT JOIN users u ON u.id = i.owner_id AND u.deleted_at IS NULL

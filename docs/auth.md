@@ -152,6 +152,113 @@ accounts cannot continue using existing sessions.
 Soft-deleted accounts retain their email and username reservations. Account
 recovery and retention policies are not implemented.
 
+## API keys
+
+Create a separate key for each integration.
+
+- **Admin → API keys** issues panel keys (`vpa_`) for services such as billing.
+  Their permissions stay fixed until expiry or revocation, even if the creator
+  loses their roles, changes their password, or leaves the panel.
+- **Security → API keys** issues personal keys (`vpk_`) for your own scripts.
+  They require `api_keys.create` (bit 185) and follow your account's access.
+
+The key is shown once. Store it in the server's secret store and send it over
+HTTPS in the Authorization header. Keep it out of query strings, cookies and logs.
+
+```sh
+curl --fail-with-body -H "Authorization: Bearer $VPANEL_API_KEY" \
+  "$VPANEL_API_URL/v1/me/permissions"
+```
+
+The response shows this key's effective permissions. Panel keys return their
+`panel_api_key_id`, null `user_id` and `highest_position`, and an empty role list.
+Audit events for changes made with a panel key include `metadata.panel_api_key_id`.
+
+For personal keys, each request uses the intersection of the selected
+permissions and the account's current grants.
+Workspace access still depends on membership and instance overrides. Losing
+`api_keys.create` blocks existing keys while that permission is absent.
+Restoring a role can restore access, so revoke a key to permanently retire it.
+
+The **Basic provisioning** preset grants `admin.access`, `locations.view`,
+`vnodes.view`, `vnodes.report`, `instances.view` and `instances.create`.
+It supports [automatic placement](instances.md#automatic-placement) and
+plain instance creation. Add permissions explicitly for optional operations.
+
+| Operation | Additional permissions |
+| --- | --- |
+| Install a stored blueprint | `blueprints.view`, `blueprints.use`, `instances.reinstall` |
+| Import menus | `instances.menus_manage` and/or `instances.app_menus_manage` according to scope, plus `instances.exec` for scripts |
+| Set interfaces | `instances.interfaces` |
+| Publish ports | `vnodes.networking`, `instances.networking`, `instances.ports` |
+| Assign an instance to a customer | `instances.assign` |
+| Create a new panel account | `users.view`, `users.create` |
+| Suspend and resume access | `instances.suspend`, `instances.unsuspend` |
+
+Panel-wide grants apply to **all** instances, including existing ones. Only
+personal keys can use `instance_permissions` for owned or shared instances
+or access the owner's profile. Both key types can access the
+instance, location, vNode and blueprint APIs, selected user and workspace
+lookups, user creation, audit log, help, permission catalog
+and effective permissions with the usual checks. Moving personal instances,
+favorites, account changes, role and membership management, panel settings,
+sessions and key management require a login session.
+
+### Manage keys with a login session
+
+| Method | Path | Result |
+| --- | --- | --- |
+| GET | `/v1/me/api-keys` | Active keys, display prefixes, timestamps, masks and supported permission catalog |
+| POST | `/v1/me/api-keys` | HTTP 201 with `data.key` metadata and the one-time `data.token` starting with `vpk_` |
+| DELETE | `/v1/me/api-keys/{id}` | Revokes one of your keys |
+| GET | `/v1/api-keys` | Active panel keys, creator names if available and supported permission catalog |
+| POST | `/v1/api-keys` | HTTP 201 with `data.key` metadata and the one-time `data.token` starting with `vpa_` |
+| DELETE | `/v1/api-keys/{id}` | Revokes a panel key |
+
+Panel key management requires `admin.access` and `panel_api_keys.view`.
+Creation also requires `panel_api_keys.create` and revocation requires
+`panel_api_keys.revoke`. You can grant only permissions you hold. Each
+panel key needs `admin.access` and at least one action. Omit
+`instance_permissions` or set it to `"0"`.
+
+Example request body for a panel key with the Basic provisioning preset
+
+```json
+{
+  "name": "Provisioning",
+  "current_password": "<your current password>",
+  "expires_in_days": 90,
+  "permissions": "89202980809699383452441310063888706620620800"
+}
+```
+
+Example request body for a key that can read the owner's profile only
+
+```json
+{
+  "name": "Profile reader",
+  "current_password": "<your current password>",
+  "expires_in_days": 90,
+  "permissions": "2",
+  "instance_permissions": "0"
+}
+```
+
+Use the catalog's decimal string values and combine flags with bitwise OR
+using arbitrary-precision integers. Both masks default to zero. Select at
+least one permission. Keys cannot inherit Administrator or create keys.
+The expiry defaults to 90 days and accepts 1–365 days. Each account can
+have 20 active personal keys alongside its normal sessions. The panel can
+have 100 active panel keys. The database stores a
+SHA-256 digest and display prefix. Creation and revocation produce audit
+events. Last use is sampled once per minute.
+
+Signing out, including signing out all devices, leaves keys active.
+Password changes and resets, confirmed email changes, account disablement
+and deletion revoke the affected account's personal keys. Review panel keys
+separately when someone leaves. To rotate, issue a replacement, verify it in the
+integration, then revoke the old key.
+
 ## Limits and request metadata
 
 Rate limits are backed by PostgreSQL and shared across API processes:
@@ -164,7 +271,7 @@ Rate limits are backed by PostgreSQL and shared across API processes:
 | Email confirmation | 30 per IP per route per 15 minutes |
 | Reset password | 10 per IP per 15 minutes |
 | Email-change request | 3 per account per 15 minutes |
-| Password change / account deletion | 10 per account per 15 minutes, shared |
+| Password change / account deletion / API key creation | 10 per account per 15 minutes, shared |
 | Basic profile edits | 30 per account per minute |
 
 Expired rate-limit keys are cleaned in bounded batches. Four password workers

@@ -25,10 +25,10 @@ impl VNodeService {
     ) -> Result<(), Error> {
         let (mut tx, actor) = self.context.authorized(&actor.principal).await?;
         let viewer = scope.viewer(&actor)?;
-        let user = actor.principal.user_id;
         let row = instances::get(&mut *tx, id, viewer)
             .await?
             .ok_or(Error::NotFound("Instance not found"))?;
+        scope.check_suspension(&row)?;
 
         let (owner, workspace) = match target {
             Assignment::User(id) => (Some(id), None),
@@ -39,6 +39,7 @@ impl VNodeService {
         if scope == Scope::Admin {
             actor.require(Permission::InstancesAssign)?;
         } else {
+            let user = actor.principal.session()?.user_id;
             // Moving is ownership management, never implied by guest root access.
             if row.owner_id != Some(user) && row.workspace_owner != Some(user) {
                 return Err(
@@ -70,7 +71,7 @@ impl VNodeService {
         }
 
         let event = Change {
-            actor_id: user,
+            actor: actor.principal,
             resource: "instance",
             resource_id: id,
             action: "instance.assignment_changed",

@@ -15,6 +15,7 @@ pub struct Host {
     pub memory: Space,
     pub storage: Storage,
     pub uptime_seconds: Option<u64>,
+    pub load: Option<Load>,
     pub load_average: Option<[f64; 3]>,
     pub network: Option<BTreeMap<String, Traffic>>,
     pub instances: Option<Inventory>,
@@ -22,9 +23,25 @@ pub struct Host {
 }
 
 #[derive(Clone, Deserialize, Serialize)]
+pub struct Load {
+    pub score: u8,
+    cpu: u8,
+    memory: u8,
+    disk: u8,
+}
+
+impl Load {
+    pub fn valid(&self) -> bool {
+        [self.score, self.cpu, self.memory, self.disk]
+            .into_iter()
+            .all(|value| value <= 100)
+    }
+}
+
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Cpu {
     model: Option<String>,
-    architecture: String,
+    pub(super) architecture: String,
     physical_cores: Option<u64>,
     logical_cores: Option<u64>,
     pub utilization_percent: Option<f64>,
@@ -109,6 +126,20 @@ pub struct Capacity {
     limits_complete: bool,
 }
 
+impl Capacity {
+    pub(super) fn fits(&self, cores: u32, memory_mib: u32, disk_mib: u32) -> bool {
+        let free = &self.resources;
+        self.limits_complete
+            && free.cpu_cores.is_some_and(|n| n >= f64::from(cores))
+            && free
+                .memory_bytes
+                .is_some_and(|n| n >= u64::from(memory_mib) * 1_048_576)
+            && free
+                .disk_bytes
+                .is_some_and(|n| n >= u64::from(disk_mib) * 1_048_576)
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 pub struct GuestSample {
     sampled_at_ms: u64,
@@ -142,7 +173,7 @@ struct DiskIo {
 
 #[derive(Deserialize, Serialize)]
 pub struct Pools {
-    ip_pools: Vec<AddressPool>,
+    pub(super) ip_pools: Vec<AddressPool>,
     pub(super) port_pools: Vec<PortPool>,
 }
 
@@ -165,6 +196,21 @@ pub struct AddressPool {
     available: String,
 }
 
+impl AddressPool {
+    // vNode's automatic IPv4 pool is private and named after its managed bridge.
+    pub(super) fn automatic_bridge(&self) -> Option<(&str, bool)> {
+        (!self.public
+            && self.name == self.network
+            && self.addresses.iter().any(|range| range.first.is_ipv4()))
+        .then(|| {
+            (
+                self.network.as_str(),
+                self.available.parse::<u64>().is_ok_and(|n| n > 0),
+            )
+        })
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 pub struct PortPool {
     #[serde(default)]
@@ -183,6 +229,12 @@ pub struct PortPool {
 }
 
 impl PortPool {
+    pub(super) fn free_ports(&self) -> impl Iterator<Item = u16> + '_ {
+        self.available
+            .iter()
+            .flat_map(|range| range.start..=range.end)
+    }
+
     pub(super) fn available(&self, first: u16, last: u16) -> bool {
         self.available
             .iter()

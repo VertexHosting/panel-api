@@ -54,6 +54,12 @@ string for visibility and metrics with `((1n << 112n) | (1n << 137n)).toString()
 | 139 | Rename instances |
 | 140–143 | Use and manage instance menus, use and manage application menus |
 | 160–165 | Rename the workspace, view members, invite or revoke invitations, edit permissions, remove members, edit instance overrides |
+| 178 | Force stop an instance |
+| 179–183 | View, create, download, restore and delete backups |
+
+All backup actions need backup visibility. Creating and downloading also
+require file read access. Restoring requires file read and write access.
+Admins configure backup slots independently of workspace membership.
 
 Base permissions apply to all current and future instances. For each guest,
 apply explicit allows, then remove explicit denies. Omitted bits inherit.

@@ -16,6 +16,18 @@ Use the **Instance** controls at the top. **Stop** shuts down the guest. **Resta
 
 You can leave the page while an action is in progress. If you lose the connection, check the latest state before repeating it. If the guest stopped but didn’t start again, use **Start** once and check for errors.
 
+## The instance won't shut down
+
+Try **Stop** first. If it fails and the instance is still running, open
+**Instance options (•••) → Force stop**. You need a separate permission for
+this action. It cuts power even when the operating system is unresponsive.
+
+> You could lose unsaved changes or corrupt files. Stopping an ephemeral
+> instance permanently deletes it and its files.
+
+If you intend to delete a permanent instance, wait for **Stopped**, then
+choose **Delete instance** in the same menu.
+
 ## The instance is running but the app is down
 
 Open **Applications**. If the app is stopped, start it there. If it exits again, [check the console and logs](/help/console). If it stays up but clients can’t reach it, [check the connection](/help/connection).

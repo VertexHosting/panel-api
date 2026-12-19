@@ -20,7 +20,7 @@ impl UserService {
             .limits
             .check(
                 "admin-send-link",
-                &format!("{}:{id}", principal.user_id),
+                &format!("{}:{id}", principal.session()?.user_id),
                 3,
                 900,
             )
@@ -83,7 +83,7 @@ impl UserService {
                 "user.session_revoked"
             }
             None => {
-                sessions::delete_all(&mut tx, id).await?;
+                sessions::revoke_logins(&mut tx, id).await?;
                 "user.sessions_revoked"
             }
         };

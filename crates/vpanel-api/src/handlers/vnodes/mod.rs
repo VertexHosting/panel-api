@@ -9,6 +9,7 @@ use crate::{
     extractors::{path::SnowflakePath, permissions::Require, vnode_query::VNodeQuery},
     permissions::Permission,
     response::{ApiError, ApiResponse},
+    services::vnodes::monitoring::placement_score,
     state::AppState,
 };
 use axum::extract::State;
@@ -44,12 +45,31 @@ pub async fn list(
         .await?;
     let more = records.len() as i64 > query.pagination.limit;
     let can_check = access.actor.require(Permission::VNodesHealth).is_ok();
+    let can_report = access.actor.require(Permission::VNodesReport).is_ok();
     let mut output = Vec::new();
     for record in records.into_iter().take(query.pagination.limit as usize) {
         let id = record.id;
         let mut node = Output::from(record);
-        if can_check {
-            node.health = state.services.vnodes.last_health(id, node.updated_at).await;
+        if (can_check || can_report)
+            && let Some(summary) = state
+                .services
+                .vnodes
+                .last_summary(id, node.updated_at)
+                .await
+        {
+            if can_check {
+                node.health = Some(summary.health);
+            }
+            if can_report {
+                node.load_score = summary.load_score;
+                node.placement_score = placement_score(
+                    node.load_score,
+                    node.load_offset,
+                    node.maintenance_mode
+                        || !node.accepts_deployments
+                        || !node.location_accepts_deployments,
+                );
+            }
         }
         output.push(node);
     }

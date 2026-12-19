@@ -74,8 +74,9 @@ pub async fn clear(
 pub struct Pending<'a> {
     pub instance_id: i64,
     pub attempt: &'a str,
-    pub actor_id: i64,
-    pub session_id: i64,
+    pub actor_id: Option<i64>,
+    pub session_id: Option<i64>,
+    pub panel_api_key_id: Option<i64>,
     pub admin: bool,
     pub revision: &'a str,
     pub menus: Value,
@@ -85,11 +86,11 @@ pub async fn enqueue(pool: &PgPool, input: Pending<'_>) -> Result<(), sqlx::Erro
     sqlx::query(
         r#"
         INSERT INTO instance_menu_imports
-            (instance_id, attempt, actor_id, session_id, admin, revision, menus)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+            (instance_id, attempt, actor_id, session_id, admin, revision, menus, panel_api_key_id)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
         ON CONFLICT (instance_id) DO UPDATE SET
             attempt = excluded.attempt, actor_id = excluded.actor_id,
-            session_id = excluded.session_id, admin = excluded.admin,
+            session_id = excluded.session_id, panel_api_key_id = excluded.panel_api_key_id, admin = excluded.admin,
             revision = excluded.revision, menus = excluded.menus,
             state = 'pending', check_after = NOW(), created_at = NOW()
         "#,
@@ -101,6 +102,7 @@ pub async fn enqueue(pool: &PgPool, input: Pending<'_>) -> Result<(), sqlx::Erro
     .bind(input.admin)
     .bind(input.revision)
     .bind(input.menus)
+    .bind(input.panel_api_key_id)
     .execute(pool)
     .await?;
     Ok(())
@@ -110,8 +112,9 @@ pub async fn enqueue(pool: &PgPool, input: Pending<'_>) -> Result<(), sqlx::Erro
 pub struct Job {
     pub instance_id: i64,
     pub attempt: String,
-    pub actor_id: i64,
-    pub session_id: i64,
+    pub actor_id: Option<i64>,
+    pub session_id: Option<i64>,
+    pub panel_api_key_id: Option<i64>,
     pub admin: bool,
     pub vnode_id: i64,
     pub remote_id: String,
@@ -131,7 +134,7 @@ pub async fn due(pool: &PgPool) -> Result<Vec<Job>, sqlx::Error> {
         UPDATE instance_menu_imports m SET check_after = NOW() + INTERVAL '8 seconds'
         FROM due, instances i
         WHERE m.instance_id = due.instance_id AND i.id = m.instance_id
-        RETURNING m.instance_id, m.attempt, m.actor_id, m.session_id, m.admin,
+        RETURNING m.instance_id, m.attempt, m.actor_id, m.session_id, m.panel_api_key_id, m.admin,
                   i.vnode_id, i.remote_id, m.created_at < NOW() - INTERVAL '24 hours' AS expired
         "#,
     )

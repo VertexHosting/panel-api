@@ -143,6 +143,18 @@ pub async fn soft_delete(
     Ok(())
 }
 
+pub async fn hard_delete(
+    transaction: &mut TransactionHandle<'_>,
+    id: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(id)
+        .execute(&mut **transaction)
+        .await?;
+
+    Ok(())
+}
+
 pub async fn lock_by_email(
     transaction: &mut TransactionHandle<'_>,
     email: &str,

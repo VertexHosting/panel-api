@@ -25,12 +25,14 @@ pub struct GrantOutput {
 
 #[derive(Serialize)]
 pub struct PermissionsOutput {
-    user_id: String,
+    user_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    panel_api_key_id: Option<String>,
     granted_permissions: Bitfield,
     effective_permissions: Bitfield,
     granted_instance_permissions: Bitfield,
     effective_instance_permissions: Bitfield,
-    highest_position: i32,
+    highest_position: Option<i32>,
     is_owner: bool,
     roles: Vec<GrantOutput>,
 }
@@ -53,12 +55,13 @@ pub struct MembersOutput {
 impl From<MemberAccess> for PermissionsOutput {
     fn from(access: MemberAccess) -> Self {
         Self {
-            user_id: access.user_id.to_string(),
+            user_id: access.user_id.map(|id| id.to_string()),
+            panel_api_key_id: None,
             granted_permissions: access.granted,
             effective_permissions: access.effective,
             granted_instance_permissions: access.granted_instances,
             effective_instance_permissions: access.effective_instances,
-            highest_position: access.highest_position,
+            highest_position: access.user_id.map(|_| access.highest_position),
             is_owner: access.is_owner,
             roles: access.roles.into_iter().map(GrantOutput::from).collect(),
         }
@@ -78,7 +81,9 @@ impl From<Grant> for GrantOutput {
 }
 
 pub async fn own_permissions(Member(actor): Member) -> ApiResponse<PermissionsOutput> {
-    ApiResponse::ok(actor.access.into())
+    let mut output = PermissionsOutput::from(actor.access);
+    output.panel_api_key_id = actor.principal.panel_key_id().map(|id| id.to_string());
+    ApiResponse::ok(output)
 }
 
 pub async fn own_roles(
@@ -88,7 +93,7 @@ pub async fn own_roles(
     let roles = state
         .services
         .roles
-        .member_roles(actor.principal.user_id)
+        .member_roles(actor.principal.session()?.user_id)
         .await?;
 
     Ok(ApiResponse::ok(

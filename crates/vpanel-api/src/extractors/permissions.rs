@@ -19,8 +19,8 @@ impl FromRequestParts<AppState> for Member {
             return Ok(Self(actor.clone()));
         }
 
-        let Authenticated(principal) = Authenticated::from_request_parts(parts, state).await?;
-        let actor = state.services.access.actor(&principal).await?;
+        let Authenticated(login) = Authenticated::from_request_parts(parts, state).await?;
+        let actor = state.services.access.actor(&login).await?;
 
         parts.extensions.insert(actor.clone());
 

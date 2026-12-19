@@ -18,11 +18,15 @@ Switching views keeps the same session and uses the destination's permissions.
 | --- | --- |
 | GET /instances | instances.view |
 | GET /instances/{id} | instances.view |
+| POST /instances | instances.view, vnodes.view, instances.create. Placement by location also requires locations.view and vnodes.report |
+| POST /instances/placement | instances.view, instances.create, vnodes.view, locations.view, vnodes.report |
 | POST /vnodes/{node}/instances | instances.view, vnodes.view, instances.create |
 | POST /vnodes/{node}/instances/import | instances.view, vnodes.view, instances.import |
 | POST /blueprints/inspect | instances.view, instances.reinstall |
 | PUT /instances/{id} | instances.view, instances.assign |
 | PUT /instances/{id}/name | instances.view, instances.rename |
+| POST /instances/{id}/suspend | instances.view, instances.suspend |
+| POST /instances/{id}/unsuspend | instances.view, instances.unsuspend |
 | DELETE /instances/{id} | instances.view, instances.delete |
 | DELETE /instances/{id}/registration | instances.view, instances.forget |
 | GET /me/instances or /me/instances/{id} | Personal owner, workspace owner or member with instance visibility |
@@ -45,6 +49,21 @@ Only one destination can be active. Treat assignment rights as equivalent to
 root on every guest. Reassigning does not remove existing SSH keys, processes
 or files. Rebuild or sanitize a guest before transferring it between customers.
 
+## Suspension
+
+Both routes take an empty body. Suspending an instance blocks customer access
+before vPanel asks vNode to shut it down gracefully. The suspend permission
+includes this stop. Unsuspending restores access without starting the guest.
+
+Lists still show suspended instances with `suspended: true`. Customer requests
+for the instance return HTTP 403 with `data.reason` set to `instance_suspended`.
+Open customer consoles check suspension before forwarding input. Administrators
+can inspect the guest and stop it, but must unsuspend it before starting it.
+
+If vPanel cannot confirm shutdown, it returns HTTP 409 and keeps access
+suspended. Check the power state before retrying. vPanel skips automatic
+shutdown for ephemeral instances because stopping one deletes it.
+
 ## Display names
 
 Send `{"name":"api-02"}` to either rename route. Creation, import and rename
@@ -57,6 +76,16 @@ connection to vNode. Each change records `old_name` and `new_name` in the
 `instance.renamed` audit event.
 
 ## Create
+
+Use `POST /vnodes/{node}/instances` for a specific host. Alternatively, send the same
+settings to `POST /instances` with exactly one target field. Set `vnode_id` to
+choose a host or `location_id` to let vPanel choose one. Both IDs are decimal
+strings. Omit both fields when the host is already in the URL.
+
+Both the vNode and its [location](vnodes.md#choosing-a-vnode) must accept new
+deployments. The API checks this again before starting a deployment, including
+direct vNode requests and confirmed previews. A paused target returns HTTP 409.
+Pausing leaves existing instances and imports available.
 
 ```json
 {
@@ -85,6 +114,57 @@ or `{}` for an isolated guest. The panel constructs the root disk and limits.
 A 202 response includes the registered panel ID. Poll status until ready or
 failed, then check provisioning separately. After a timeout check the inventory
 on both sides before retrying. An accepted but unregistered guest can be imported.
+
+### Automatic placement
+
+Send this JSON to `POST /instances/placement` for a read-only preview. An
+automated caller can send it directly to `POST /instances` to create the guest
+and assign the requested ports in one call.
+
+```json
+{
+    "location_id": "456",
+    "name": "web",
+    "kind": "container",
+    "image": "debian/13",
+    "cpu": 2,
+    "memory_mib": 2048,
+    "disk_mib": 10240,
+    "start": true,
+    "networking": {
+        "automatic": true,
+        "ports": [{"name": "web", "protocol": "tcp", "guest_port": 8080}]
+    }
+}
+```
+
+vPanel considers healthy vNodes in the requested location with complete
+capacity readings, enough unallocated CPU, memory and disk, and the requested
+architecture if specified. It checks the lowest [adjusted load](vnodes.md)
+first, breaking ties by vNode ID. A load offset only affects ranking.
+
+Use `{}` for isolation or `{"automatic":true}` for the default private IPv4
+bridge. The latter needs one identifiable managed default bridge with a free
+address. For custom interfaces, IPv6 or ranges, choose a specific vNode.
+
+Only listed ports are published. Each needs a unique name, a protocol
+(`tcp` or `udp`) and a `guest_port`. You can specify a `pool` or `public_port`.
+Otherwise vPanel prefers the guest port number, then a free port in a matching
+pool. Port requests require `vnodes.networking`, `instances.networking` and
+`instances.ports`. A blueprint's suggested ports stay private until requested.
+
+The preview returns `data.vnode_id`, `label`, `score` and `networking`, including
+the public address, pool and port for each requested forward. Nothing is held
+during review. To confirm, keep `location_id`, set `expected_vnode_id` to the
+preview's `vnode_id` and replace `networking` with the returned object.
+vPanel rechecks that exact selection. A placement conflict (HTTP 409) means
+you should review availability again.
+
+Automatic creates share a database hold per vNode across API replicas. It
+expires after three minutes and can be replaced sooner once the guest appears
+in capacity readings and its networking has been applied. Explicit vNode
+requests keep manual placement behavior. vPanel sends the create request to
+one host only. Check inventory after an uncertain result before retrying.
 
 ## Vertex Blueprint Packages
 
@@ -145,8 +225,9 @@ Using a stored copy requires `blueprints.view` and `blueprints.use` (163)
 alongside the existing instance permissions. The vNode receives resolved
 instructions. It does not need database access.
 The create form fills in the suggested image, type, architecture and limits.
-Check those values and the network selection before submitting. For each
-listener the panel suggests a free port on a compatible pool, preferring IPv6.
+Check those values and the network selection before submitting. On a
+specific vNode, the panel suggests free ports and prefers IPv6 when available.
+With automatic placement, **Review placement** shows the proposed IPv4 forwards.
 Enable **Assign on creation** for each forward you want. The API checks
 selected pool ports again before sending the creation request. vNode makes
 the final allocation. Reinstall keeps the existing forwards.
@@ -174,7 +255,7 @@ Send other text fields as JSON.
 | Route | Other fields |
 | --- | --- |
 | POST /blueprints/inspect | None. Returns metadata, environment, requirements, listeners, variable definitions and menu summaries |
-| POST /vnodes/{node}/instances | `instance` with the create settings above and optional `variables` |
+| POST /instances or /vnodes/{node}/instances | `instance` with the create settings above and optional `variables`. Put the target inside `instance` for /instances. |
 | POST /instances/{id}/reinstall | Optional `variables`. Reuses the existing guest and its resources |
 
 Use string values in the `variables` object, for example
@@ -311,6 +392,7 @@ Turning it off leaves guest access unchanged.
 | GET /status, GET /stats | view, stats respectively | Yes |
 | GET /details, PATCH /resources | details, resources respectively | No |
 | POST /start, /stop | start, stop respectively | Yes |
+| POST /force-stop | force_stop | Yes |
 | POST /restart | start and stop | Yes |
 | GET /provisioning, POST /reinstall | provisioning, reinstall respectively | Yes |
 | POST /exec | exec | Yes |
@@ -323,9 +405,34 @@ Turning it off leaves guest access unchanged.
 | WS /applications/{app}/console | apps_console | Yes |
 | GET /files, /files/text, /files/download | files_read | Yes |
 | POST /files, PUT /files/text, /files/upload | files_write | Yes |
+| GET /backups | backups_view | Yes |
+| POST /backups | backups_create, files_read | Yes |
+| GET /backups/{key}/download | backups_download, files_read | Yes |
+| POST /backups/{key}/restore | backups_restore, files_read, files_write | Yes |
+| DELETE /backups/{key} | backups_delete | Yes |
+| POST /backups/slots, PUT or DELETE /backups/slots/{slot} | backup_slots | No |
 | GET /networking | networking | Yes |
 | POST /networking/interfaces, DELETE /networking/interfaces/{name} | interfaces | No |
 | POST /networking/ports, DELETE /networking/ports/{name} | ports | No |
+
+**Backups** require `instances.backups_view` for every action. An admin adds
+one slot per allowed backup on the instance. Use the node's `storage_engines`
+and `max_bytes` from `GET /backups` when configuring empty slots. For example,
+`{"name":"Before updates","storage_engine":"local","max_bytes":5368709120}`
+allows one compressed archive up to 5 GiB. New instances start with no slots.
+
+To fill a slot, send `{"slot_id":"…","name":"Before update","application_id":"…","include":["/"],"exclude":["/logs"]}`.
+Paths start at the selected application’s working directory. Omit
+`application_id` for the node’s configured guest file area. Only vNode knows
+where archives live. It stores the slot configuration and backup metadata in
+its database. Keep its storage settings stable while backups exist.
+
+Creation and restore return 202. Poll `GET /backups` for status. A failed
+creation can be retried in that slot. Download streams a `.tar.gz` archive.
+Restore takes `{"destination":"/Restored files"}` and creates a new folder
+in the original scope. Check `message` for a restore error even if the
+archive is ready. Remove backups before deleting the instance. See the
+[file guide](help/files.md#back-up-selected-files) for the panel workflow.
 
 Assigning and releasing ports, including at creation, also requires
 `vnodes.view`, `vnodes.networking` and `instances.networking`. Customers with
@@ -351,6 +458,13 @@ Power requests continue on the API server if the browser disconnects.
 Restart waits for vNode to confirm shutdown before requesting startup.
 The API rechecks access before each step. If startup fails, check the guest's
 power state before trying again.
+
+`POST /force-stop` takes an empty body and requires a vNode version with
+the force-stop endpoint. It cuts power through Incus even if the guest OS
+can't shut down. Unsaved changes can be lost and files can be corrupted.
+Incus deletes ephemeral guests on stop. For a permanent guest, wait for
+**Stopped** before requesting deletion. Stop, restart and suspension never
+escalate to a forced stop automatically.
 
 Use vNode JSON bodies and file query parameters. Empty successful operations
 return a vPanel JSON confirmation. Upload raw bytes. Download binary data.

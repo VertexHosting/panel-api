@@ -173,7 +173,7 @@ impl VNodeService {
             application_id,
             name: &input.name,
             description: input.description.as_deref(),
-            created_by: Some(current.principal.user_id),
+            created_by: current.principal.user_id(),
         };
         if !db::create(&mut tx, new).await? {
             return Err(Error::NotFound("Instance not found"));
@@ -289,7 +289,7 @@ impl VNodeService {
         action: &'static str,
     ) -> Result<(), Error> {
         let change = Change {
-            actor_id: actor.principal.user_id,
+            actor: actor.principal,
             resource: "instance",
             resource_id: menu.instance_id,
             action,

@@ -1,6 +1,7 @@
 pub mod aliases;
 pub mod credentials;
 pub mod mutations;
+pub mod placement;
 
 use chrono::{DateTime, Utc};
 use sqlx::{Executor, Postgres};
@@ -13,6 +14,9 @@ pub struct VNode {
     pub description: Option<String>,
     pub endpoint: String,
     pub maintenance_mode: bool,
+    pub load_offset: i16,
+    pub accepts_deployments: bool,
+    pub location_accepts_deployments: bool,
     pub created_by: Option<i64>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -32,6 +36,10 @@ pub async fn list(
             description,
             endpoint,
             maintenance_mode,
+            load_offset,
+            accepts_deployments,
+            (SELECT accepts_deployments FROM vnode_locations WHERE id = vnodes.location_id)
+                AS location_accepts_deployments,
             created_by,
             created_at,
             updated_at FROM vnodes
@@ -59,6 +67,10 @@ pub async fn get<'e>(
             description,
             endpoint,
             maintenance_mode,
+            load_offset,
+            accepts_deployments,
+            (SELECT accepts_deployments FROM vnode_locations WHERE id = vnodes.location_id)
+                AS location_accepts_deployments,
             created_by,
             created_at,
             updated_at FROM vnodes WHERE id = $1",
@@ -79,6 +91,10 @@ pub async fn lock(
             description,
             endpoint,
             maintenance_mode,
+            load_offset,
+            accepts_deployments,
+            (SELECT accepts_deployments FROM vnode_locations WHERE id = vnodes.location_id FOR SHARE)
+                AS location_accepts_deployments,
             created_by,
             created_at,
             updated_at FROM vnodes WHERE id = $1 FOR UPDATE",

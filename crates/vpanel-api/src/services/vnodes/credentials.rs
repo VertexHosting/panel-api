@@ -34,7 +34,7 @@ impl VNodeService {
             .record(
                 &mut transaction,
                 Change {
-                    actor_id: principal.user_id,
+                    actor: *principal,
                     resource: "vnode",
                     resource_id: id,
                     action: "vnode.credentials_rotated",
@@ -68,7 +68,7 @@ impl VNodeService {
             .record(
                 &mut transaction,
                 Change {
-                    actor_id: principal.user_id,
+                    actor: *principal,
                     resource: "vnode",
                     resource_id: id,
                     action: "vnode.credentials_rewrapped",

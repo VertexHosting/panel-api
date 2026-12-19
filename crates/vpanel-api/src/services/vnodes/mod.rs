@@ -10,8 +10,8 @@ pub mod update;
 use crate::{
     db::{Transaction, vnode_locations, vnodes},
     services::{
-        encryption::{Context, EncryptionService},
         context::{Error, ServiceContext},
+        encryption::{Context, EncryptionService},
     },
 };
 
@@ -73,6 +73,15 @@ fn token_context(id: i64, endpoint: &str) -> Context<'_> {
         record_id: id,
         binding: endpoint,
     }
+}
+
+fn validate_load_offset(offset: i16) -> Result<(), Error> {
+    if !(-100..=100).contains(&offset) {
+        return Err(Error::Validation(
+            "Load offset must be between -100 and 100",
+        ));
+    }
+    Ok(())
 }
 
 async fn require_location(transaction: &mut Transaction<'_>, id: i64) -> Result<(), Error> {

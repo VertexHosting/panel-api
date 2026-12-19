@@ -2,9 +2,9 @@ mod actor;
 mod error;
 
 use crate::{
-    db::{Transaction, roles},
+    db::{Transaction, auth::panel_api_keys, roles},
     permissions::Permission,
-    services::sessions::Principal,
+    services::sessions::{Login, Principal},
 };
 use sqlx::PgPool;
 
@@ -23,13 +23,14 @@ impl AccessService {
         Self { pool }
     }
 
-    pub async fn actor(&self, principal: &Principal) -> Result<Actor, Error> {
-        let roles = roles::for_member(&self.pool, principal.user_id).await?;
-
-        Ok(Actor {
-            principal: principal.clone(),
-            access: MemberAccess::from_roles(principal.user_id, roles)?,
-        })
+    pub async fn actor(&self, login: &Login) -> Result<Actor, Error> {
+        match login {
+            Login::User(login) => {
+                let roles = roles::for_member(&self.pool, login.principal.user_id).await?;
+                Actor::from_token(login.principal, roles, &login.scope)
+            }
+            Login::PanelKey(grant) => Actor::from_panel_key(grant),
+        }
     }
 
     pub async fn member(&self, user_id: i64) -> Result<MemberAccess, Error> {
@@ -67,17 +68,20 @@ impl AccessService {
         transaction: &mut Transaction<'_>,
         principal: &Principal,
     ) -> Result<Actor, Error> {
-        if !roles::access::session_active(transaction, principal.user_id, principal.session_id)
-            .await?
-        {
-            return Err(Error::Unauthorized);
+        match *principal {
+            Principal::User(user) => {
+                let scope = roles::access::active_scope(transaction, user.user_id, user.session_id)
+                    .await?
+                    .ok_or(Error::Unauthorized)?;
+                let roles = roles::for_member(&mut **transaction, user.user_id).await?;
+                Actor::from_token(user, roles, &scope)
+            }
+            Principal::PanelKey(id) => {
+                let grant = panel_api_keys::active(transaction, id)
+                    .await?
+                    .ok_or(Error::Unauthorized)?;
+                Actor::from_panel_key(&grant)
+            }
         }
-
-        let roles = roles::for_member(&mut **transaction, principal.user_id).await?;
-
-        Ok(Actor {
-            principal: principal.clone(),
-            access: MemberAccess::from_roles(principal.user_id, roles)?,
-        })
     }
 }

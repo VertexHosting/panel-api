@@ -9,6 +9,9 @@ pub enum Error {
     #[error("{0}")]
     Conflict(&'static str),
 
+    #[error("Instance is suspended")]
+    InstanceSuspended,
+
     #[error("Private HTTP endpoint DNS could not be resolved")]
     Dns(#[source] std::io::Error),
 

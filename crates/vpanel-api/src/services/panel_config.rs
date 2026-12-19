@@ -149,7 +149,7 @@ impl PanelConfigService {
             .record(
                 &mut tx,
                 Change {
-                    actor_id: user.user_id,
+                    actor: *user,
                     resource: "panel_config",
                     resource_id: id,
                     action: "panel_config.created",
@@ -219,7 +219,7 @@ impl PanelConfigService {
             .record(
                 &mut tx,
                 Change {
-                    actor_id: user.user_id,
+                    actor: *user,
                     resource: "panel_config",
                     resource_id: id,
                     action: event,

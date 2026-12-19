@@ -16,7 +16,7 @@ use sqlx::PgPool;
 pub use self::error::Error;
 
 pub struct Change {
-    pub actor_id: i64,
+    pub actor: Principal,
     pub resource: &'static str,
     pub resource_id: i64,
     pub action: &'static str,
@@ -78,17 +78,20 @@ impl ServiceContext {
         transaction: &mut Transaction<'_>,
         change: Change,
     ) -> Result<(), Error> {
-        let metadata = json!({
+        let mut metadata = json!({
             "resource": change.resource,
             "resource_id": change.resource_id.to_string(),
             "details": change.details,
         });
 
+        if let Some(id) = change.actor.panel_key_id() {
+            metadata["panel_api_key_id"] = json!(id.to_string());
+        }
         audit::record(
             transaction,
             audit::Event {
                 id: self.ids.next()?,
-                actor_id: Some(change.actor_id),
+                actor_id: change.actor.user_id(),
                 target_user_id: None,
                 role_id: None,
                 action: change.action,

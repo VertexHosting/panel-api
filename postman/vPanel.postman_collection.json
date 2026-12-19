@@ -165,6 +165,16 @@
       "type": "string"
     },
     {
+      "key": "panel_api_key_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "api_key_id",
+      "value": "",
+      "type": "string"
+    },
+    {
       "key": "session_id",
       "value": "",
       "type": "string"
@@ -361,6 +371,16 @@
     },
     {
       "key": "instance_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "backup_slot_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "backup_id",
       "value": "",
       "type": "string"
     },
@@ -3142,6 +3162,199 @@
       ]
     },
     {
+      "name": "Panel API keys",
+      "item": [
+        {
+          "name": "List panel API keys",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/api-keys",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "api-keys"
+              ]
+            },
+            "description": "Requires a login session with admin.access and panel_api_keys.view. Returns active keys and their grants."
+          },
+          "response": []
+        },
+        {
+          "name": "Create basic provisioning key",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/api-keys",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "api-keys"
+              ]
+            },
+            "description": "Also requires panel_api_keys.create, the selected permissions and your password. Store data.token securely. This panel key keeps its grants independently of your account.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Provisioning\",\n  \"current_password\": {{json_password}},\n  \"expires_in_days\": 30,\n  \"permissions\": \"89202980809699383452441310063888706620620800\",\n  \"instance_permissions\": \"0\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Revoke panel API key",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/api-keys/{{panel_api_key_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "api-keys",
+                "{{panel_api_key_id}}"
+              ]
+            },
+            "description": "Also requires panel_api_keys.revoke. Set panel_api_key_id to the ID of the panel key. Revocation is permanent."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Personal API keys",
+      "item": [
+        {
+          "name": "List my API keys",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/me/api-keys",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "me",
+                "api-keys"
+              ]
+            },
+            "description": "Lists active keys and the supported permissions. Uses your login session."
+          },
+          "response": []
+        },
+        {
+          "name": "Create profile reader key",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/me/api-keys",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "me",
+                "api-keys"
+              ]
+            },
+            "description": "Requires api_keys.create and the current password. Copy data.token now and keep the response private. This request does not save the key in collection variables.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Profile reader\",\n  \"current_password\": {{json_password}},\n  \"expires_in_days\": 30,\n  \"permissions\": \"2\",\n  \"instance_permissions\": \"0\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Revoke my API key",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/me/api-keys/{{api_key_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "me",
+                "api-keys",
+                "{{api_key_id}}"
+              ]
+            },
+            "description": "Set api_key_id to the ID of your key. Revocation is permanent."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "07 · Sessions",
       "description": "",
       "item": [
@@ -4681,8 +4894,58 @@
     },
     {
       "name": "12 · vNode locations",
-      "description": "Requires the matching locations.view/create/update flags. Deleting a location used by vNodes returns 409.",
+      "description": "The public directory is open to everyone. Administrative routes require the matching location permissions. Deleting a location used by vNodes returns 409.",
       "item": [
+        {
+          "name": "Browse public locations",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/v1/public/locations?limit={{page_size}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "public",
+                "locations"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "{{page_size}}"
+                },
+                {
+                  "key": "country_code",
+                  "value": "PL",
+                  "disabled": true
+                },
+                {
+                  "key": "city",
+                  "value": "Warsaw",
+                  "disabled": true
+                },
+                {
+                  "key": "before",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "No login required. Only public locations appear. Check resource fit using the authenticated placement preview."
+          },
+          "response": []
+        },
         {
           "name": "List locations — first page",
           "request": {
@@ -4873,10 +5136,10 @@
                 "vnode-locations"
               ]
             },
-            "description": "",
+            "description": "Include accepts_deployments to pause or resume this entire location. Enable is_public only after reviewing the names and geographic fields.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"label\": {{json_location_label}},\n  \"slug\": {{json_location_slug}},\n  \"description\": {{json_location_description}},\n  \"color_hex\": {{json_location_color_hex}}\n}",
+              "raw": "{\n  \"label\": {{json_location_label}},\n  \"slug\": {{json_location_slug}},\n  \"description\": {{json_location_description}},\n  \"color_hex\": {{json_location_color_hex}},\n  \"country_code\": null,\n  \"city\": null,\n  \"region\": null,\n  \"latitude\": null,\n  \"longitude\": null,\n  \"timezone\": null,\n  \"provider\": null,\n  \"datacenter\": null,\n  \"position\": 0,\n  \"is_public\": false,\n  \"accepts_deployments\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -5027,7 +5290,7 @@
                 "{{location_id}}"
               ]
             },
-            "description": "",
+            "description": "Include accepts_deployments to pause or resume this entire location. Enable is_public only after reviewing the names and geographic fields.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"label\": {{json_location_label}},\n  \"slug\": {{json_location_slug}},\n  \"description\": {{json_location_description}},\n  \"color_hex\": {{json_location_color_hex}}\n}",
@@ -5525,7 +5788,7 @@
             "description": "Requires vnodes.create. Token is encrypted before storage and is never returned. Background monitoring begins after registration.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"location_id\": {{json_location_id}},\n  \"label\": {{json_vnode_label}},\n  \"description\": {{json_vnode_description}},\n  \"endpoint\": {{json_vnode_endpoint}},\n  \"api_token\": {{json_vnode_api_token}},\n  \"maintenance_mode\": false\n}",
+              "raw": "{\n  \"location_id\": {{json_location_id}},\n  \"label\": {{json_vnode_label}},\n  \"description\": {{json_vnode_description}},\n  \"endpoint\": {{json_vnode_endpoint}},\n  \"api_token\": {{json_vnode_api_token}},\n  \"maintenance_mode\": false,\n  \"accepts_deployments\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -7684,6 +7947,69 @@
           }
         },
         {
+          "name": "Preview automatic placement",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{base_url}}/v1/instances/placement",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "instances",
+                "placement"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"location_id\": \"{{location_id}}\",\n    \"name\": \"example\",\n    \"kind\": \"container\",\n    \"image\": \"debian/13\",\n    \"start\": false,\n    \"cpu\": 2,\n    \"memory_mib\": 2048,\n    \"disk_mib\": 10240,\n    \"networking\": {\n        \"automatic\": true\n    }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create instance by location",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{base_url}}/v1/instances",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "instances"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"location_id\": \"{{location_id}}\",\n    \"name\": \"example\",\n    \"kind\": \"container\",\n    \"image\": \"debian/13\",\n    \"start\": false,\n    \"cpu\": 2,\n    \"memory_mib\": 2048,\n    \"disk_mib\": 10240,\n    \"networking\": {\n        \"automatic\": true\n    }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
           "name": "Create isolated instance",
           "request": {
             "method": "POST",
@@ -8441,6 +8767,249 @@
             },
             "header": []
           }
+        },
+        {
+          "name": "force-stop",
+          "request": {
+            "method": "POST",
+            "description": "Cuts power immediately. Unsaved data may be lost and ephemeral guests are deleted. Requires instances.force_stop.",
+            "url": {
+              "raw": "{{base_url}}/v1/instances/{{instance_id}}/force-stop",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "instances",
+                "{{instance_id}}",
+                "force-stop"
+              ]
+            },
+            "header": []
+          }
+        },
+        {
+          "name": "Backups",
+          "item": [
+            {
+              "name": "List backup slots and archives",
+              "request": {
+                "method": "GET",
+                "url": {
+                  "raw": "{{base_url}}/v1/instances/{{instance_id}}/backups",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "instances",
+                    "{{instance_id}}",
+                    "backups"
+                  ]
+                },
+                "header": []
+              }
+            },
+            {
+              "name": "Add slot",
+              "request": {
+                "method": "POST",
+                "url": {
+                  "raw": "{{base_url}}/v1/instances/{{instance_id}}/backups/slots",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "instances",
+                    "{{instance_id}}",
+                    "backups",
+                    "slots"
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Before updates\",\n  \"storage_engine\": \"local\",\n  \"max_bytes\": 5368709120\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Edit empty slot",
+              "request": {
+                "method": "PUT",
+                "url": {
+                  "raw": "{{base_url}}/v1/instances/{{instance_id}}/backups/slots/{{backup_slot_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "instances",
+                    "{{instance_id}}",
+                    "backups",
+                    "slots",
+                    "{{backup_slot_id}}"
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Before updates\",\n  \"storage_engine\": \"local\",\n  \"max_bytes\": 5368709120\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Remove empty slot",
+              "request": {
+                "method": "DELETE",
+                "url": {
+                  "raw": "{{base_url}}/v1/instances/{{instance_id}}/backups/slots/{{backup_slot_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "instances",
+                    "{{instance_id}}",
+                    "backups",
+                    "slots",
+                    "{{backup_slot_id}}"
+                  ]
+                },
+                "header": []
+              }
+            },
+            {
+              "name": "Create backup",
+              "request": {
+                "method": "POST",
+                "url": {
+                  "raw": "{{base_url}}/v1/instances/{{instance_id}}/backups",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "instances",
+                    "{{instance_id}}",
+                    "backups"
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"slot_id\": \"{{backup_slot_id}}\",\n  \"name\": \"Before update\",\n  \"application_id\": \"{{application_id}}\",\n  \"include\": [\n    \"/\"\n  ],\n  \"exclude\": [\n    \"/logs\"\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Download backup",
+              "request": {
+                "method": "GET",
+                "url": {
+                  "raw": "{{base_url}}/v1/instances/{{instance_id}}/backups/{{backup_id}}/download",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "instances",
+                    "{{instance_id}}",
+                    "backups",
+                    "{{backup_id}}",
+                    "download"
+                  ]
+                },
+                "header": []
+              }
+            },
+            {
+              "name": "Restore backup to a new folder",
+              "request": {
+                "method": "POST",
+                "url": {
+                  "raw": "{{base_url}}/v1/instances/{{instance_id}}/backups/{{backup_id}}/restore",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "instances",
+                    "{{instance_id}}",
+                    "backups",
+                    "{{backup_id}}",
+                    "restore"
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"destination\": \"/Restored files\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Delete backup",
+              "request": {
+                "method": "DELETE",
+                "url": {
+                  "raw": "{{base_url}}/v1/instances/{{instance_id}}/backups/{{backup_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "instances",
+                    "{{instance_id}}",
+                    "backups",
+                    "{{backup_id}}"
+                  ]
+                },
+                "header": []
+              }
+            }
+          ]
         },
         {
           "name": "restart",
@@ -9430,6 +9999,165 @@
             },
             "header": []
           }
+        },
+        {
+          "name": "force-stop",
+          "request": {
+            "method": "POST",
+            "description": "Cuts power immediately. Unsaved data may be lost and ephemeral guests are deleted. Requires instances.force_stop.",
+            "url": {
+              "raw": "{{base_url}}/v1/me/instances/{{instance_id}}/force-stop",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "v1",
+                "me",
+                "instances",
+                "{{instance_id}}",
+                "force-stop"
+              ]
+            },
+            "header": []
+          }
+        },
+        {
+          "name": "Backups",
+          "item": [
+            {
+              "name": "List backup slots and archives",
+              "request": {
+                "method": "GET",
+                "url": {
+                  "raw": "{{base_url}}/v1/me/instances/{{instance_id}}/backups",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "me",
+                    "instances",
+                    "{{instance_id}}",
+                    "backups"
+                  ]
+                },
+                "header": []
+              }
+            },
+            {
+              "name": "Create backup",
+              "request": {
+                "method": "POST",
+                "url": {
+                  "raw": "{{base_url}}/v1/me/instances/{{instance_id}}/backups",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "me",
+                    "instances",
+                    "{{instance_id}}",
+                    "backups"
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"slot_id\": \"{{backup_slot_id}}\",\n  \"name\": \"Before update\",\n  \"application_id\": \"{{application_id}}\",\n  \"include\": [\n    \"/\"\n  ],\n  \"exclude\": [\n    \"/logs\"\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Download backup",
+              "request": {
+                "method": "GET",
+                "url": {
+                  "raw": "{{base_url}}/v1/me/instances/{{instance_id}}/backups/{{backup_id}}/download",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "me",
+                    "instances",
+                    "{{instance_id}}",
+                    "backups",
+                    "{{backup_id}}",
+                    "download"
+                  ]
+                },
+                "header": []
+              }
+            },
+            {
+              "name": "Restore backup to a new folder",
+              "request": {
+                "method": "POST",
+                "url": {
+                  "raw": "{{base_url}}/v1/me/instances/{{instance_id}}/backups/{{backup_id}}/restore",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "me",
+                    "instances",
+                    "{{instance_id}}",
+                    "backups",
+                    "{{backup_id}}",
+                    "restore"
+                  ]
+                },
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"destination\": \"/Restored files\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "name": "Delete backup",
+              "request": {
+                "method": "DELETE",
+                "url": {
+                  "raw": "{{base_url}}/v1/me/instances/{{instance_id}}/backups/{{backup_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "me",
+                    "instances",
+                    "{{instance_id}}",
+                    "backups",
+                    "{{backup_id}}"
+                  ]
+                },
+                "header": []
+              }
+            }
+          ]
         },
         {
           "name": "restart",

@@ -58,7 +58,7 @@ fn parse(value: &str) -> Result<Bitfield, Error> {
 
 impl Workspace {
     fn new(row: workspaces::Workspace, actor: &Actor) -> Result<Self, Error> {
-        let user = actor.principal.user_id;
+        let user = actor.principal.session()?.user_id;
         let is_owner = row.owner_id == user;
         // Instance restrictions never remove membership-management capabilities.
         let mut permissions = grants::management();
@@ -98,11 +98,15 @@ impl WorkspaceService {
     }
 
     pub async fn list(&self, actor: &Actor) -> Result<Vec<Workspace>, Error> {
-        workspaces::visible(self.context.pool(), actor.principal.user_id, None)
-            .await?
-            .into_iter()
-            .map(|w| Workspace::new(w, actor))
-            .collect()
+        workspaces::visible(
+            self.context.pool(),
+            actor.principal.session()?.user_id,
+            None,
+        )
+        .await?
+        .into_iter()
+        .map(|w| Workspace::new(w, actor))
+        .collect()
     }
 
     pub async fn lookup(&self, query: &str) -> Result<Vec<workspaces::Destination>, Error> {
@@ -120,7 +124,7 @@ impl WorkspaceService {
         actor: &Actor,
         id: i64,
     ) -> Result<Workspace, Error> {
-        let row = workspaces::visible(&mut **tx, actor.principal.user_id, Some(id))
+        let row = workspaces::visible(&mut **tx, actor.principal.session()?.user_id, Some(id))
             .await?
             .into_iter()
             .next()
@@ -129,7 +133,7 @@ impl WorkspaceService {
     }
 
     pub async fn details(&self, actor: &Actor, id: i64) -> Result<Details, Error> {
-        let user = actor.principal.user_id;
+        let user = actor.principal.session()?.user_id;
         let mut tx = self.context.pool().begin().await?;
         let workspace = Self::workspace(&mut tx, actor, id).await?;
         let mut details = Details {
@@ -163,7 +167,7 @@ impl WorkspaceService {
         let (mut tx, actor) = self.context.authorized(principal).await?;
         actor.require(Permission::WorkspacesCreate)?;
         let id = self.context.next_id()?;
-        workspaces::create(&mut tx, id, principal.user_id, name).await?;
+        workspaces::create(&mut tx, id, principal.session()?.user_id, name).await?;
         let workspace = Self::workspace(&mut tx, &actor, id).await?;
         self.finish(tx, principal, id, "workspace.created", json!({}))
             .await?;
@@ -204,7 +208,7 @@ impl WorkspaceService {
         details: Value,
     ) -> Result<(), Error> {
         let change = Change {
-            actor_id: principal.user_id,
+            actor: *principal,
             resource: "workspace",
             resource_id: id,
             action,

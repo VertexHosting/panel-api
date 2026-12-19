@@ -179,15 +179,22 @@ pub async fn disable(
     Ok(ApiResponse::ok(()))
 }
 
+#[derive(Deserialize)]
+pub struct DeleteParams {
+    #[serde(default)]
+    pub soft_delete: bool,
+}
+
 pub async fn delete(
     State(state): State<AppState>,
     viewer: Viewer,
     SnowflakePath(id): SnowflakePath,
+    Query(params): Query<DeleteParams>,
 ) -> Result<ApiResponse<()>, ApiError> {
     state
         .services
         .users
-        .delete(&viewer.actor.principal, id)
+        .delete(&viewer.actor.principal, id, params.soft_delete)
         .await?;
     Ok(ApiResponse::ok(()))
 }
@@ -199,10 +206,11 @@ pub async fn sessions(
 ) -> Result<ApiResponse<Vec<Session>>, ApiError> {
     let principal = &viewer.actor.principal;
     let sessions = state.services.users.sessions(principal, id).await?;
+    let current_id = principal.session()?.session_id;
     Ok(ApiResponse::ok(
         sessions
             .into_iter()
-            .map(|session| Session::new(session, principal.session_id))
+            .map(|session| Session::new(session, current_id))
             .collect(),
     ))
 }

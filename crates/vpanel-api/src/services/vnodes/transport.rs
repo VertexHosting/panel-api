@@ -97,7 +97,7 @@ impl Connection {
         Ok(())
     }
 
-    pub async fn get<T: DeserializeOwned>(&self, path: &'static str) -> Result<T, Failure> {
+    pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, Failure> {
         let token = std::str::from_utf8(&self.token).map_err(|_| Failure::Unauthorized)?;
         let request = self
             .client

@@ -58,7 +58,7 @@ pub async fn file(pool: &PgPool, id: i64) -> Result<Option<File>, sqlx::Error> {
 pub async fn insert(
     tx: &mut Transaction<'_>,
     id: i64,
-    uploaded_by: i64,
+    uploaded_by: Option<i64>,
     info: &Blueprint,
     filename: &str,
     package: &[u8],

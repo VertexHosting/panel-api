@@ -80,7 +80,7 @@ impl UserService {
                     .ensure_instance_grantable(&target.granted_instances)
                     .is_ok(),
             can_manage_roles: account.acc_disabled_at.is_none()
-                && (below || id == actor.principal.user_id),
+                && (below || Some(id) == actor.principal.user_id()),
             account,
         })
     }
@@ -119,11 +119,14 @@ impl UserService {
             &mut tx,
             audit::Event {
                 id: self.ids.next()?,
-                actor_id: Some(principal.user_id),
+                actor_id: principal.user_id(),
                 target_user_id: Some(id),
                 role_id: None,
                 action,
-                metadata: serde_json::json!({}),
+                metadata: match principal.panel_key_id() {
+                    Some(key_id) => serde_json::json!({"panel_api_key_id":key_id.to_string()}),
+                    None => serde_json::json!({}),
+                },
             },
         )
         .await?;

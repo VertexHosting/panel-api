@@ -12,6 +12,8 @@ use serde::Serialize;
 #[derive(Serialize)]
 struct ErrorData {
     message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<&'static str>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -33,6 +35,9 @@ pub enum ApiError {
 
     #[error("{0}")]
     Forbidden(&'static str),
+
+    #[error("Instance is suspended")]
+    InstanceSuspended,
 
     #[error("{0}")]
     Conflict(&'static str),
@@ -70,7 +75,7 @@ impl ApiError {
         match self {
             Self::BadRequest(_) | Self::Blueprint(_) | Self::Theme(_) => StatusCode::BAD_REQUEST,
             Self::Unauthorized | Self::InvalidCredentials => StatusCode::UNAUTHORIZED,
-            Self::Forbidden(_) => StatusCode::FORBIDDEN,
+            Self::Forbidden(_) | Self::InstanceSuspended => StatusCode::FORBIDDEN,
             Self::Conflict(_) => StatusCode::CONFLICT,
             Self::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             Self::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
@@ -138,6 +143,7 @@ impl From<context::Error> for ApiError {
             context::Error::Validation(message) => Self::BadRequest(message),
             context::Error::NotFound(message) => Self::ResourceNotFound(message),
             context::Error::Conflict(message) => Self::Conflict(message),
+            context::Error::InstanceSuspended => Self::InstanceSuspended,
             context::Error::Busy => Self::Unavailable,
             context::Error::Remote(error) => Self::Node(error),
             context::Error::Access(error) => Self::from(error),
@@ -155,6 +161,7 @@ impl IntoResponse for ApiError {
         let status = self.status();
         let data = ErrorData {
             message: self.to_string(),
+            reason: matches!(self, Self::InstanceSuspended).then_some("instance_suspended"),
         };
         let mut response = ApiResponse::new(status, data).into_response();
 

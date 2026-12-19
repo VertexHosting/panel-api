@@ -6,9 +6,13 @@ mod workspaces;
 
 use crate::{
     extractors::permissions::Require,
-    handlers::{auth, health, help, panel_config, profile, sessions, themes, workspaces::lookup},
+    handlers::{
+        api_keys, auth, health, help, panel_config, profile, sessions, themes, vnode_locations,
+        workspaces::lookup,
+    },
     permissions::Permission,
     response::ApiError,
+    services::api_keys::Scope as KeyScope,
     state::AppState,
 };
 use axum::{
@@ -74,6 +78,16 @@ fn admin_routes(state: AppState) -> Router<AppState> {
             "/panel-config/presets/{id}/activate",
             post(panel_config::activate),
         )
+        .route(
+            "/api-keys",
+            get(api_keys::list)
+                .post(api_keys::create)
+                .layer(axum::Extension(KeyScope::Panel)),
+        )
+        .route(
+            "/api-keys/{id}",
+            axum::routing::delete(api_keys::revoke).layer(axum::Extension(KeyScope::Panel)),
+        )
         .merge(access::admin_routes())
         .merge(inventory::routes())
         .merge(instances::admin_routes())
@@ -92,6 +106,7 @@ pub fn routes(state: AppState) -> Router {
         .route("/themes/{id}/theme.css", get(themes::stylesheet))
         .route("/themes/{id}/assets/{*path}", get(themes::asset))
         .route("/panel-config", get(panel_config::current))
+        .route("/public/locations", get(vnode_locations::directory))
         .route("/help", get(help::guides))
         .route("/health", get(health::live))
         .route("/ready", get(health::ready))
@@ -109,6 +124,16 @@ pub fn routes(state: AppState) -> Router {
             get(profile::get)
                 .patch(profile::update)
                 .delete(profile::delete),
+        )
+        .route(
+            "/me/api-keys",
+            get(api_keys::list)
+                .post(api_keys::create)
+                .layer(axum::Extension(KeyScope::Personal)),
+        )
+        .route(
+            "/me/api-keys/{id}",
+            axum::routing::delete(api_keys::revoke).layer(axum::Extension(KeyScope::Personal)),
         )
         .route("/me/password", put(profile::change_password))
         .route("/me/email", post(profile::change_email))

@@ -16,7 +16,7 @@ pub struct Grant {
 
 #[derive(Clone)]
 pub struct MemberAccess {
-    pub user_id: i64,
+    pub user_id: Option<i64>,
     pub roles: Vec<Grant>,
     pub granted: Bitfield,
     pub effective: Bitfield,
@@ -68,7 +68,7 @@ impl MemberAccess {
         };
 
         Ok(Self {
-            user_id,
+            user_id: Some(user_id),
             roles: grants,
             granted,
             effective,
@@ -87,6 +87,68 @@ pub struct Actor {
 }
 
 impl Actor {
+    // All entry points, including reauthorization of a pending menu import or
+    // an open console, apply the same ceiling after resolving current roles.
+    pub(super) fn from_token(
+        principal: crate::services::sessions::UserSession,
+        roles: Vec<Role>,
+        scope: &crate::db::auth::sessions::TokenScope,
+    ) -> Result<Self, Error> {
+        let mut access = MemberAccess::from_roles(principal.user_id, roles)?;
+        match (&scope.key_permissions, &scope.key_instance_permissions) {
+            (None, None) => {}
+            (Some(panel), Some(guest)) => {
+                if !access.effective.contains(Permission::ApiKeysCreate) {
+                    return Err(Error::Forbidden(
+                        "API key access has been disabled for this account",
+                    ));
+                }
+                let panel: Bitfield = panel.parse().map_err(Error::StoredPermissions)?;
+                let guest: Bitfield = guest.parse().map_err(Error::StoredPermissions)?;
+                access.effective.intersect(&panel);
+                access.effective_instances.intersect(&guest);
+                access.effective_instances = workspaces::normalize(access.effective_instances);
+                access.granted.intersect(&panel);
+                access.granted_instances.intersect(&guest);
+                access.is_owner = false;
+                for grant in &mut access.roles {
+                    grant.permissions.intersect(&panel);
+                    grant.instance_permissions.intersect(&guest);
+                }
+            }
+            _ => return Err(Error::Unauthorized),
+        }
+        Ok(Self {
+            principal: Principal::User(principal),
+            access,
+        })
+    }
+
+    pub(super) fn from_panel_key(
+        grant: &crate::db::auth::panel_api_keys::Grant,
+    ) -> Result<Self, Error> {
+        let mask: Bitfield = grant
+            .permissions
+            .parse()
+            .map_err(Error::StoredPermissions)?;
+        if !crate::services::api_keys::valid_panel_mask(&mask) {
+            return Err(Error::Unauthorized);
+        }
+        Ok(Self {
+            principal: Principal::PanelKey(grant.id),
+            access: MemberAccess {
+                user_id: None,
+                roles: Vec::new(),
+                granted: mask.clone(),
+                effective: mask,
+                granted_instances: Bitfield::default(),
+                effective_instances: Bitfield::default(),
+                highest_position: i32::MAX,
+                is_owner: false,
+            },
+        })
+    }
+
     pub fn require(&self, permission: Permission) -> Result<(), Error> {
         self.require_bit(permission as u16)
     }
@@ -97,6 +159,16 @@ impl Actor {
         }
 
         Ok(())
+    }
+
+    pub fn ensure_can_create_user(&self) -> Result<(), Error> {
+        let everyone = self
+            .access
+            .roles
+            .iter()
+            .find(|role| role.kind == Kind::Everyone)
+            .ok_or(Error::Uninitialized)?;
+        self.ensure_below(everyone.position)
     }
 
     pub fn ensure_below(&self, position: i32) -> Result<(), Error> {

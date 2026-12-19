@@ -150,13 +150,7 @@ impl VNodeService {
         }
         import
             .menus
-            .insert(
-                &self.context,
-                tx,
-                id,
-                &row.remote_id,
-                actor.principal.user_id,
-            )
+            .insert(&self.context, tx, id, &row.remote_id, actor.principal)
             .await
     }
 }

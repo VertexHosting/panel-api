@@ -51,12 +51,12 @@ impl BlueprintService {
         actor.require(Permission::BlueprintsView)?;
 
         let item =
-            blueprints::insert(&mut tx, id, principal.user_id, info, filename, package).await?;
+            blueprints::insert(&mut tx, id, principal.user_id(), info, filename, package).await?;
         self.context
             .record(
                 &mut tx,
                 Change {
-                    actor_id: principal.user_id,
+                    actor: *principal,
                     resource: "blueprint",
                     resource_id: id,
                     action: "blueprint.uploaded",
@@ -94,7 +94,7 @@ impl BlueprintService {
             .record(
                 &mut tx,
                 Change {
-                    actor_id: principal.user_id,
+                    actor: *principal,
                     resource: "blueprint",
                     resource_id: id,
                     action: "blueprint.replaced",
@@ -120,7 +120,7 @@ impl BlueprintService {
             .record(
                 &mut tx,
                 Change {
-                    actor_id: principal.user_id,
+                    actor: *principal,
                     resource: "blueprint",
                     resource_id: id,
                     action: "blueprint.deleted",

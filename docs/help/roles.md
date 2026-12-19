@@ -23,6 +23,15 @@ For a shared instance, a workspace member also needs the action in their workspa
 
 Opening Administration alone doesn’t grant control of its tools. When a page is missing, check both panel access and the corresponding view permission.
 
+## Connect a billing or provisioning service
+
+1. Give the operator **Admin access**, `panel_api_keys.view` and `panel_api_keys.create`. Add `panel_api_keys.revoke` for people who should be able to disconnect any integration.
+2. Open [API keys](/admin/api-keys) and choose **Create panel key**. Give each service a separate key and set an expiration date.
+3. Choose **Basic provisioning** for automatic placement and plain instance creation. Add only the actions the service needs. Panel-wide instance permissions apply to every instance.
+4. Review the grants, confirm with your password and save the token in the service's secret store. You can only copy it once.
+
+Panel keys keep their grants even if the person who created them leaves. Review these keys separately when removing staff. For your own scripts, create a personal key under [Security](/security).
+
 ## Why a permission is still active
 
 vPanel combines **Default permissions** with grants from all assigned roles. Removing a permission from one role leaves it active if another role still supplies it. Moving a role changes its place in the hierarchy. Its grants stay the same.

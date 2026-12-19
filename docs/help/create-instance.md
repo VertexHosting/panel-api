@@ -4,11 +4,23 @@ Use Create for a new container or virtual machine. Import an existing guest when
 
 ## Create a guest
 
-1. Open [Instances](/admin/instances) in Administration and select **Create instance**. Choose a vNode with enough memory and storage.
+1. Open [Instances](/admin/instances) in Administration and select **Create instance**. Choose a specific vNode or pick a location under **Automatic by location**.
 2. Give the guest a name. Choose **Container** for a shared host kernel or **Virtual machine** for a separate guest kernel. Check the image and architecture.
 3. If you’re using a [blueprint](/help/blueprints), review its suggested image, limits and variables. Confirm the CPU, memory and disk values. Disk limits can grow later.
 4. Choose [networking](/help/networks). Review each suggested public port and turn on **Assign on creation** only for the ones you want. Check the guest ports against the app configuration.
-5. Submit and wait for creation. A blueprint starts the guest automatically. Open **Provisioning** to check the installer separately.
+5. If you picked a location, select **Review placement**. Check the vNode and any public addresses, then select **Confirm and create**. For a specific vNode, select **Create instance**.
+6. A blueprint starts the guest automatically. Open **Provisioning** to check the installer separately.
+
+## How vPanel picks a host
+
+vPanel looks for a healthy host in your location with enough free CPU, memory,
+disk and network capacity. The lowest [adjusted load](/help/vnodes) wins.
+If the proposed host or ports become unavailable while you review them,
+review again to get a new suggestion.
+
+Automatic placement supports private IPv4 or an isolated guest. Choose a
+specific vNode to configure a bridge or IPv6. If locations are missing, check
+that your role can view locations and vNode reports.
 
 ## Give someone access
 

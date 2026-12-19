@@ -39,7 +39,7 @@ impl RoleService {
         self.record(
             &mut transaction,
             Change {
-                actor_id: Some(principal.user_id),
+                actor_id: Some(principal.session()?.user_id),
                 target_user_id: None,
                 role_id: Some(id),
                 action: "role.moved",

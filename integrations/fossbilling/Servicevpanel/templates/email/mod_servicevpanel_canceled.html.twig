@@ -1,0 +1,5 @@
+{% block subject %}Your vPanel service was canceled{% endblock %}
+{% block content %}
+<p>Access to this instance has ended. Contact support if you need help with your data.</p>
+<p><a href="{{ "order/service/manage/#{order.id}"|url(area: 'client') }}">View order</a></p>
+{% endblock %}

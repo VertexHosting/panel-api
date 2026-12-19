@@ -1,0 +1,1 @@
+ALTER TABLE IF EXISTS vnodes DROP COLUMN IF EXISTS load_offset;

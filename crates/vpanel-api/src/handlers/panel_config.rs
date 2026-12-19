@@ -30,7 +30,7 @@ pub async fn check_smtp(
         .limits
         .check(
             "smtp-check",
-            &user.actor.principal.user_id.to_string(),
+            &user.actor.principal.session()?.user_id.to_string(),
             5,
             60,
         )

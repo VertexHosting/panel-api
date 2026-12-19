@@ -32,7 +32,7 @@ impl ProfileService {
     }
 
     pub async fn get(&self, principal: &Principal) -> Result<User, Error> {
-        let user = users::by_id(&self.pool, principal.user_id)
+        let user = users::by_id(&self.pool, principal.session()?.user_id)
             .await?
             .ok_or(Error::Unauthorized)?;
         ensure_available(&user)?;

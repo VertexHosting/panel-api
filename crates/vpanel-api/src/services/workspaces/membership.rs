@@ -88,7 +88,9 @@ impl WorkspaceService {
         let workspace = Self::workspace(&mut tx, &actor, id).await?;
         workspace.require(grants::INVITE)?;
         ensure_subset(
-            &workspace.delegation_limit(&mut tx, id, p.user_id).await?,
+            &workspace
+                .delegation_limit(&mut tx, id, p.session()?.user_id)
+                .await?,
             &permissions,
         )?;
         let user = members::resolve(&mut tx, identifier)
@@ -102,7 +104,7 @@ impl WorkspaceService {
                 id,
                 self.context.next_id()?,
                 user,
-                p.user_id,
+                p.session()?.user_id,
                 &permissions.to_string(),
             )
             .await?
@@ -131,7 +133,7 @@ impl WorkspaceService {
         if accept {
             actor.require(Permission::WorkspacesJoin)?;
         }
-        let workspace = members::respond(&mut tx, p.user_id, invitation, accept)
+        let workspace = members::respond(&mut tx, p.session()?.user_id, invitation, accept)
             .await?
             .ok_or(Error::NotFound("This invitation is unavailable or expired"))?;
         let action = if accept {
@@ -162,7 +164,7 @@ impl WorkspaceService {
         let workspace = Self::workspace(&mut tx, &actor, id).await?;
         workspace.require(grants::EDIT_GRANTS)?;
         let limit = workspace
-            .target(&mut tx, id, p.user_id, user, false)
+            .target(&mut tx, id, p.session()?.user_id, user, false)
             .await?;
         ensure_subset(&limit, &permissions)?;
         members::set_permissions(&mut tx, id, user, &permissions.to_string()).await?;
@@ -186,7 +188,7 @@ impl WorkspaceService {
     ) -> Result<(), Error> {
         let (mut tx, actor) = self.context.authorized(p).await?;
         let workspace = Self::workspace(&mut tx, &actor, id).await?;
-        let action = if user == p.user_id && !pending {
+        let action = if user == p.session()?.user_id && !pending {
             if workspace.is_owner {
                 return Err(Error::Conflict("The owner cannot leave a workspace"));
             }
@@ -198,7 +200,7 @@ impl WorkspaceService {
                 grants::REMOVE
             })?;
             workspace
-                .target(&mut tx, id, p.user_id, user, pending)
+                .target(&mut tx, id, p.session()?.user_id, user, pending)
                 .await?;
             if pending {
                 "workspace.invitation_revoked"
@@ -238,12 +240,16 @@ impl WorkspaceService {
             return Err(access::Error::Forbidden("Missing instance visibility").into());
         }
         let limit = workspace
-            .target(&mut tx, id, p.user_id, user, false)
+            .target(&mut tx, id, p.session()?.user_id, user, false)
             .await?;
         ensure_subset(&limit, &allowed)?;
         ensure_subset(&limit, &denied)?;
-        let row =
-            instances::get(&mut *tx, instance, instances::Viewer::Workspace(p.user_id)).await?;
+        let row = instances::get(
+            &mut *tx,
+            instance,
+            instances::Viewer::Workspace(p.session()?.user_id),
+        )
+        .await?;
         if !row.is_some_and(|r| r.workspace_id == Some(id)) {
             return Err(Error::NotFound("Instance not found in this workspace"));
         }

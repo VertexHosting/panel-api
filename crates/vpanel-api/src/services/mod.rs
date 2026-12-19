@@ -1,5 +1,6 @@
 pub mod access;
 mod accounts;
+pub mod api_keys;
 pub mod auth;
 pub mod blueprints;
 pub mod context;
@@ -29,6 +30,7 @@ use crate::{integrations::mail::MailService, security::passwords::PasswordServic
 use sqlx::PgPool;
 
 pub struct Services {
+    pub api_keys: api_keys::ApiKeyService,
     pub blueprints: blueprints::BlueprintService,
     pub panel_config: panel_config::PanelConfigService,
     pub panel_settings: panel_settings::SettingsService,
@@ -68,7 +70,15 @@ impl Services {
             limits.clone(),
         );
 
+        let profile = ProfileService::new(pool.clone(), passwords, limits.clone());
+
         Self {
+            api_keys: api_keys::ApiKeyService::new(
+                pool.clone(),
+                ids.clone(),
+                access.clone(),
+                profile.clone(),
+            ),
             blueprints: blueprints::BlueprintService::new(context.clone()),
             panel_config: panel_config::PanelConfigService::new(context.clone()),
             panel_settings: panel_settings::SettingsService::new(
@@ -85,7 +95,7 @@ impl Services {
             roles,
             auth,
             health: HealthService::new(pool.clone()),
-            profile: ProfileService::new(pool.clone(), passwords, limits.clone()),
+            profile,
             sessions: SessionService::new(pool),
             limits,
         }

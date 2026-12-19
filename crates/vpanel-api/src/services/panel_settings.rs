@@ -10,8 +10,8 @@ use crate::{
     permissions::Permission,
     security::secret::SecretString,
     services::{
-        encryption::EncryptionService,
         context::{Change, Error, ServiceContext},
+        encryption::EncryptionService,
         sessions::Principal,
     },
 };
@@ -193,7 +193,7 @@ impl SettingsService {
             .record(
                 &mut tx,
                 Change {
-                    actor_id: user.user_id,
+                    actor: *user,
                     resource: "panel_settings",
                     resource_id: settings.id,
                     action: if input.clear_smtp {

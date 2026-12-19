@@ -14,6 +14,8 @@ use serde_json::json;
 pub struct Input {
     pub location_id: Option<i64>,
     pub label: Option<String>,
+    pub load_offset: Option<i16>,
+    pub accepts_deployments: Option<bool>,
     pub description: Patch<String>,
 }
 
@@ -24,7 +26,12 @@ impl VNodeService {
         id: i64,
         input: Input,
     ) -> Result<VNode, Error> {
-        if input.location_id.is_none() && input.label.is_none() && !input.description.changed() {
+        if input.location_id.is_none()
+            && input.label.is_none()
+            && input.load_offset.is_none()
+            && input.accepts_deployments.is_none()
+            && !input.description.changed()
+        {
             return Err(Error::Validation(
                 "Provide at least one vNode metadata field to update",
             ));
@@ -37,6 +44,8 @@ impl VNodeService {
         let current = self.node_in(&mut transaction, id).await?;
 
         let location_id = input.location_id.unwrap_or(current.location_id);
+        let load_offset = input.load_offset.unwrap_or(current.load_offset);
+        super::validate_load_offset(load_offset)?;
         require_location(&mut transaction, location_id).await?;
 
         let label = input
@@ -54,6 +63,10 @@ impl VNodeService {
                 location_id,
                 label: &label,
                 description: description.as_deref(),
+                load_offset,
+                accepts_deployments: input
+                    .accepts_deployments
+                    .unwrap_or(current.accepts_deployments),
             },
         )
         .await?;
@@ -62,11 +75,11 @@ impl VNodeService {
             .record(
                 &mut transaction,
                 Change {
-                    actor_id: principal.user_id,
+                    actor: *principal,
                     resource: "vnode",
                     resource_id: id,
                     action: "vnode.updated",
-                    details: json!({"location_id": location_id.to_string(), "label": label}),
+                    details: json!({"location_id": location_id.to_string(), "label": label, "load_offset": load_offset, "accepts_deployments":node.accepts_deployments}),
                 },
             )
             .await?;
@@ -103,7 +116,7 @@ impl VNodeService {
             .record(
                 &mut transaction,
                 Change {
-                    actor_id: principal.user_id,
+                    actor: *principal,
                     resource: "vnode",
                     resource_id: id,
                     action: "vnode.endpoint_changed",
@@ -134,7 +147,7 @@ impl VNodeService {
             .record(
                 &mut transaction,
                 Change {
-                    actor_id: principal.user_id,
+                    actor: *principal,
                     resource: "vnode",
                     resource_id: id,
                     action: "vnode.maintenance_changed",
@@ -166,7 +179,7 @@ impl VNodeService {
             .record(
                 &mut transaction,
                 Change {
-                    actor_id: principal.user_id,
+                    actor: *principal,
                     resource: "vnode",
                     resource_id: id,
                     action: "vnode.deleted",

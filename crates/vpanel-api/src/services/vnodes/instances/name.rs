@@ -46,7 +46,7 @@ impl VNodeService {
         }
 
         let event = Change {
-            actor_id: actor.principal.user_id,
+            actor: actor.principal,
             resource: "instance",
             resource_id: id,
             action: "instance.renamed",

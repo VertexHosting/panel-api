@@ -115,7 +115,7 @@ impl DefaultMenus {
         tx: &mut Transaction<'_>,
         instance_id: i64,
         remote_id: &str,
-        actor_id: i64,
+        actor: crate::services::sessions::Principal,
     ) -> Result<(), Error> {
         if self.0.is_empty() {
             return Ok(());
@@ -135,7 +135,7 @@ impl DefaultMenus {
                 application_id,
                 name: &definition.menu.name,
                 description: definition.menu.description.as_deref(),
-                created_by: Some(actor_id),
+                created_by: actor.user_id(),
             };
             if !db::create(tx, menu).await? {
                 return Err(Error::NotFound("Instance not found"));
@@ -156,7 +156,7 @@ impl DefaultMenus {
             .record(
                 tx,
                 Change {
-                    actor_id,
+                    actor,
                     resource: "instance",
                     resource_id: instance_id,
                     action: "instance.menus_imported",

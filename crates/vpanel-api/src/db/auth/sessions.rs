@@ -2,8 +2,8 @@ use super::TransactionHandle;
 use chrono::{DateTime, Utc};
 use sqlx::{Executor, PgPool, Postgres};
 
-#[derive(Clone, sqlx::FromRow)]
-pub struct Principal {
+#[derive(Clone, Copy, sqlx::FromRow)]
+pub struct UserSession {
     pub user_id: i64,
     pub session_id: i64,
 }
@@ -32,26 +32,46 @@ pub struct NewSession<'a> {
     pub user_agent: Option<&'a str>,
 }
 
-pub async fn authenticate(pool: &PgPool, hash: &[u8]) -> Result<Option<Principal>, sqlx::Error> {
+#[derive(Clone, sqlx::FromRow)]
+pub struct TokenScope {
+    pub key_permissions: Option<String>,
+    pub key_instance_permissions: Option<String>,
+}
+
+#[derive(Clone, sqlx::FromRow)]
+pub struct Login {
+    #[sqlx(flatten)]
+    pub principal: UserSession,
+    #[sqlx(flatten)]
+    pub scope: TokenScope,
+}
+
+pub async fn authenticate(
+    pool: &PgPool,
+    hash: &[u8],
+    api_key: bool,
+) -> Result<Option<Login>, sqlx::Error> {
     // Do not write on every request; update activity at most once per minute.
     sqlx::query_as(
         r#"
         WITH active AS MATERIALIZED (
-            SELECT session.id, session.user_id
+            SELECT session.id, session.user_id, session.key_permissions, session.key_instance_permissions
             FROM session_tokens AS session
             JOIN users AS account ON account.id = session.user_id
             WHERE session.token_hash = $1 AND session.expires_at > NOW()
+                AND (session.api_key_name IS NOT NULL) = $2
                 AND account.deleted_at IS NULL AND account.acc_disabled_at IS NULL
                 AND account.email_verified_at IS NOT NULL
         ), touched AS (
             UPDATE session_tokens SET last_used_at = NOW()
             WHERE id IN (SELECT id FROM active)
-                AND last_used_at < NOW() - INTERVAL '1 minute'
+                AND (last_used_at < NOW() - INTERVAL '1 minute' OR ($2 AND last_used_at = created_at))
         )
-        SELECT user_id, id AS session_id FROM active
+        SELECT user_id, id AS session_id, key_permissions, key_instance_permissions FROM active
         "#,
     )
     .bind(hash)
+    .bind(api_key)
     .fetch_optional(pool)
     .await
 }
@@ -85,7 +105,7 @@ pub async fn list<'e>(
         SELECT id, host(created_from_ip) AS created_from_ip, created_from_user_agent,
             last_used_at, created_at, expires_at
         FROM session_tokens
-        WHERE user_id = $1 AND expires_at > NOW()
+        WHERE user_id = $1 AND api_key_name IS NULL AND expires_at > NOW()
         ORDER BY last_used_at DESC, id DESC
         "#,
     )
@@ -99,15 +119,29 @@ pub async fn delete_one<'e>(
     user_id: i64,
     session_id: i64,
 ) -> Result<bool, sqlx::Error> {
-    let result = sqlx::query("DELETE FROM session_tokens WHERE user_id = $1 AND id = $2")
-        .bind(user_id)
-        .bind(session_id)
-        .execute(pool)
-        .await?;
+    let result = sqlx::query(
+        "DELETE FROM session_tokens WHERE user_id = $1 AND id = $2 AND api_key_name IS NULL",
+    )
+    .bind(user_id)
+    .bind(session_id)
+    .execute(pool)
+    .await?;
 
     Ok(result.rows_affected() == 1)
 }
 
+pub async fn revoke_logins(
+    transaction: &mut TransactionHandle<'_>,
+    user_id: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM session_tokens WHERE user_id = $1 AND api_key_name IS NULL")
+        .bind(user_id)
+        .execute(&mut **transaction)
+        .await?;
+    Ok(())
+}
+
+// Credential changes and account disablement also invalidate all API keys.
 pub async fn delete_all(
     transaction: &mut TransactionHandle<'_>,
     user_id: i64,
@@ -128,11 +162,11 @@ pub async fn prune(
     sqlx::query(
         r#"
         DELETE FROM session_tokens
-        WHERE user_id = $1 AND (
+        WHERE user_id = $1 AND api_key_name IS NULL AND (
             expires_at <= clock_timestamp()
             OR id IN (
                 SELECT id FROM session_tokens
-                WHERE user_id = $1 AND expires_at > clock_timestamp()
+                WHERE user_id = $1 AND api_key_name IS NULL AND expires_at > clock_timestamp()
                 ORDER BY last_used_at DESC, id DESC
                 OFFSET 19
             )

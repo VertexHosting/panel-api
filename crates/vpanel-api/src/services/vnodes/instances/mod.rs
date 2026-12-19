@@ -8,6 +8,7 @@ mod name;
 mod ports;
 pub mod preferences;
 pub mod sockets;
+pub mod suspension;
 
 use super::{VNodeService, transport::Connection};
 use crate::{
@@ -17,7 +18,7 @@ use crate::{
     },
     permissions::{Bitfield, Permission, workspaces},
     services::{
-        access::Actor,
+        access::{Actor, Error::Forbidden},
         context::{Change, Error},
     },
 };
@@ -26,7 +27,7 @@ use serde_json::json;
 
 pub use crate::db::instances::Filter;
 pub use assignment::Assignment;
-pub use create::{Create, Import, Registration};
+pub use create::{Create, Import, Registration, placement::Proposal};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
@@ -42,21 +43,25 @@ impl Scope {
                 .effective_instances
                 .contains(Permission::InstancesView)
             {
-                return Err(crate::services::access::Error::Forbidden(
-                    "Missing instance visibility",
-                )
-                .into());
+                return Err(Forbidden("Missing instance visibility").into());
             }
-            return Ok(Viewer::Workspace(actor.principal.user_id));
+            return Ok(Viewer::Workspace(actor.principal.session()?.user_id));
         }
         actor.require(Permission::AdminAccess)?;
         actor.require(Permission::InstancesView)?;
-        Ok(Viewer::Admin(actor.principal.user_id))
+        Ok(Viewer::Admin(actor.principal.user_id()))
+    }
+
+    fn check_suspension(self, row: &Instance) -> Result<(), Error> {
+        if self == Self::Workspace && row.suspended {
+            return Err(Error::InstanceSuspended);
+        }
+        Ok(())
     }
 }
 
 fn guest_grants(row: &Instance, actor: &Actor) -> Result<Bitfield, Error> {
-    let user = actor.principal.user_id;
+    let user = actor.principal.session()?.user_id;
     let ceiling = &actor.access.effective_instances;
     if row.owner_id == Some(user) || row.workspace_owner == Some(user) {
         return Ok(ceiling.clone());
@@ -94,17 +99,41 @@ fn authorize(
     permission: Permission,
 ) -> Result<(), Error> {
     match scope {
+        Scope::Admin
+            if matches!(
+                permission,
+                Permission::InstancesBackupsCreate
+                    | Permission::InstancesBackupsDownload
+                    | Permission::InstancesBackupsRestore
+                    | Permission::InstancesBackupsDelete
+                    | Permission::InstancesBackupSlots
+            ) =>
+        {
+            use Permission::*;
+            actor.require(InstancesBackupsView)?;
+            if matches!(
+                permission,
+                InstancesBackupsCreate | InstancesBackupsDownload | InstancesBackupsRestore
+            ) {
+                actor.require(InstancesFilesRead)?;
+            }
+            if matches!(permission, InstancesBackupsRestore) {
+                actor.require(InstancesFilesWrite)?;
+            }
+            actor.require(permission)?;
+        }
+        Scope::Admin if row.suspended && matches!(permission, Permission::InstancesStart) => {
+            return Err(Error::Conflict("Unsuspend the instance before starting it"));
+        }
         Scope::Admin if matches!(permission, Permission::InstancesPorts) => {
             require_port_access(actor)?
         }
         Scope::Admin => actor.require(permission)?,
         Scope::Workspace => {
+            scope.check_suspension(row)?;
             check_maintenance(scope, row)?;
             if !guest_grants(row, actor)?.contains(permission) {
-                return Err(crate::services::access::Error::Forbidden(
-                    "Missing instance permission",
-                )
-                .into());
+                return Err(Forbidden("Missing instance permission").into());
             }
         }
     }
@@ -118,6 +147,7 @@ pub struct Summary {
     kind: Option<String>,
     is_favorite: bool,
     maintenance: bool,
+    suspended: bool,
     workspace_id: Option<String>,
     workspace_name: Option<String>,
     permissions: Option<Bitfield>,
@@ -139,15 +169,17 @@ struct AdminInfo {
 
 impl Summary {
     pub fn new(row: Instance, scope: Scope, actor: &Actor) -> Result<Self, Error> {
-        let user = actor.principal.user_id;
+        let user = actor.principal.user_id();
         Ok(Self {
             permissions: if scope == Scope::Workspace {
                 Some(guest_grants(&row, actor)?)
             } else {
                 None
             },
-            can_move: scope == Scope::Workspace
-                && (row.workspace_owner == Some(user) || row.owner_id == Some(user)),
+            can_move: user.is_some()
+                && scope == Scope::Workspace
+                && !row.suspended
+                && (row.workspace_owner == user || row.owner_id == user),
             workspace_id: row.workspace_id.map(|x| x.to_string()),
             workspace_name: row.workspace_name,
             id: row.id.to_string(),
@@ -155,6 +187,7 @@ impl Summary {
             kind: row.kind,
             is_favorite: row.is_favorite,
             maintenance: row.maintenance_mode,
+            suspended: row.suspended,
             admin: (scope == Scope::Admin).then(|| AdminInfo {
                 vnode_id: row.vnode_id.to_string(),
                 label: row.label,
@@ -162,12 +195,13 @@ impl Summary {
                 owner_id: row.owner_id.map(|x| x.to_string()),
                 username: row.username,
                 owner_name: row.owner_name,
-                can_view_workspace: actor
-                    .access
-                    .effective_instances
-                    .contains(Permission::InstancesView)
-                    && (row.owner_id == Some(user)
-                        || row.workspace_owner == Some(user)
+                can_view_workspace: user.is_some()
+                    && actor
+                        .access
+                        .effective_instances
+                        .contains(Permission::InstancesView)
+                    && (row.owner_id == user
+                        || row.workspace_owner == user
                         || row.permissions.is_some()),
             }),
         })
@@ -214,9 +248,11 @@ impl VNodeService {
 
     pub async fn instance(&self, actor: &Actor, scope: Scope, id: i64) -> Result<Instance, Error> {
         let viewer = scope.viewer(actor)?;
-        instances::get(self.context.pool(), id, viewer)
+        let instance = instances::get(self.context.pool(), id, viewer)
             .await?
-            .ok_or(Error::NotFound("Instance not found"))
+            .ok_or(Error::NotFound("Instance not found"))?;
+        scope.check_suspension(&instance)?;
+        Ok(instance)
     }
 
     pub async fn check_reinstall(&self, actor: &Actor, scope: Scope, id: i64) -> Result<(), Error> {
@@ -248,7 +284,7 @@ impl VNodeService {
             .await?
             .ok_or(Error::NotFound("vNode not found"))?;
         let event = Change {
-            actor_id: actor.principal.user_id,
+            actor: actor.principal,
             resource: "instance",
             resource_id: id,
             action,

@@ -1,7 +1,10 @@
 use super::{Actor, DefaultMenus, Error, MenuImport, Replacement, Scope, VNodeService, valid_id};
 use crate::{
     db::instances::menu_imports::{self, Job, Pending},
-    services::{access, sessions::Principal},
+    services::{
+        access,
+        sessions::{Principal, UserSession},
+    },
 };
 use futures_util::{StreamExt, stream};
 use serde::Deserialize;
@@ -29,8 +32,13 @@ impl VNodeService {
         let pending = Pending {
             instance_id: id,
             attempt,
-            actor_id: actor.principal.user_id,
-            session_id: actor.principal.session_id,
+            actor_id: actor.principal.user_id(),
+            session_id: actor
+                .principal
+                .session()
+                .ok()
+                .map(|session| session.session_id),
+            panel_api_key_id: actor.principal.panel_key_id(),
             admin: scope == Scope::Admin,
             revision: &import.replacement.revision,
             menus: serde_json::to_value(import.menus)
@@ -100,9 +108,13 @@ impl VNodeService {
         } else {
             Scope::Workspace
         };
-        let principal = Principal {
-            user_id: job.actor_id,
-            session_id: job.session_id,
+        let principal = match (job.actor_id, job.session_id, job.panel_api_key_id) {
+            (Some(user_id), Some(session_id), None) => Principal::User(UserSession {
+                user_id,
+                session_id,
+            }),
+            (None, None, Some(id)) if job.admin => Principal::PanelKey(id),
+            _ => return Err(access::Error::Unauthorized.into()),
         };
         let (mut tx, actor) = self.context.authorized(&principal).await?;
         let Some((revision, value)) = menu_imports::lock(&mut tx, job).await? else {

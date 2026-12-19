@@ -6,6 +6,13 @@ use serde::Serialize;
 pub struct Output {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub health: Option<crate::services::vnodes::monitoring::Health>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub load_score: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub placement_score: Option<u8>,
+    pub load_offset: i16,
+    pub accepts_deployments: bool,
+    pub location_accepts_deployments: bool,
     pub id: String,
     pub location_id: String,
     pub label: String,
@@ -21,6 +28,11 @@ impl From<VNode> for Output {
     fn from(entity: VNode) -> Self {
         Self {
             health: None,
+            load_score: None,
+            placement_score: None,
+            load_offset: entity.load_offset,
+            accepts_deployments: entity.accepts_deployments,
+            location_accepts_deployments: entity.location_accepts_deployments,
             id: entity.id.to_string(),
             location_id: entity.location_id.to_string(),
             label: entity.label,

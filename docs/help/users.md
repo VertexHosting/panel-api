@@ -16,6 +16,10 @@ Search by name, username or email and check whether the account is disabled or s
 
 ## Suspend or remove access
 
-For a single device, use the account’s **Sessions** controls. **Disable** ends all sessions and invalidates outstanding links. Enabling the account again keeps its existing roles.
+For a single device, use the account’s **Sessions** controls. Signing out all devices leaves personal API keys active. **Disable** ends all sessions, revokes personal API keys and invalidates outstanding links. Panel keys stay active. Enabling the account again keeps its existing roles.
 
-> **Deletion** removes workspace memberships and leaves personal instances unassigned. The username and email stay reserved. Resolve owned workspaces first. If you can’t edit an account, check the [role hierarchy](/help/roles).
+Transfer or remove any workspaces the user owns before deleting their account. Both deletion modes end sessions, remove roles and workspace memberships, and leave personal instances unassigned.
+
+> **Delete permanently** frees the username and email for reuse. Turn on **Soft delete** to keep the account record and reserve both. Type the username to confirm.
+
+If you can’t edit an account, check the [role hierarchy](/help/roles).

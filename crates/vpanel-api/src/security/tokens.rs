@@ -14,6 +14,14 @@ impl Token {
         Self::generate("vps_")
     }
 
+    pub fn api_key() -> Result<Self, Error> {
+        Self::generate("vpk_")
+    }
+
+    pub fn panel_api_key() -> Result<Self, Error> {
+        Self::generate("vpa_")
+    }
+
     pub fn verification() -> Result<Self, Error> {
         Self::generate("vpv_")
     }
@@ -31,6 +39,14 @@ impl Token {
 
 pub fn session_hash(raw: &str) -> Option<Vec<u8>> {
     validated_hash(raw, "vps_")
+}
+
+pub fn api_key_hash(raw: &str) -> Option<Vec<u8>> {
+    validated_hash(raw, "vpk_")
+}
+
+pub fn panel_api_key_hash(raw: &str) -> Option<Vec<u8>> {
+    validated_hash(raw, "vpa_")
 }
 
 pub fn verification_hash(raw: &str) -> Option<Vec<u8>> {

@@ -97,12 +97,18 @@ impl RoleService {
             .ok_or(Error::Uninitialized)?;
         // Self-management still requires the affected role to be below the actor.
         // Other members must also be below the actor in the hierarchy.
-        if principal.user_id != user_id {
+        if principal.session()?.user_id != user_id {
             actor.ensure_below(highest_position)?;
         }
 
         let changed = if assign {
-            membership::assign(&mut transaction, user_id, role_id, Some(principal.user_id)).await?
+            membership::assign(
+                &mut transaction,
+                user_id,
+                role_id,
+                Some(principal.session()?.user_id),
+            )
+            .await?
         } else {
             membership::revoke(&mut transaction, user_id, role_id).await?
         };
@@ -117,7 +123,7 @@ impl RoleService {
             self.record(
                 &mut transaction,
                 Change {
-                    actor_id: Some(principal.user_id),
+                    actor_id: Some(principal.session()?.user_id),
                     target_user_id: Some(user_id),
                     role_id: Some(role_id),
                     action,

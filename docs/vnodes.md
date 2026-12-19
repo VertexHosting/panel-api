@@ -2,8 +2,27 @@
 
 Inventory writes change vPanel's registrations. Monitoring uses read-only requests
 to vNode. Networking POST, PUT and DELETE requests make changes on the registered node.
-Reconciliation may reapply pending interface and forward changes. `created_by` records attribution. Every route requires a panel session
-with `admin.access` and the listed permissions. All IDs are decimal strings in JSON.
+Reconciliation may reapply pending interface and forward changes. `created_by` records
+attribution. Administrative routes require `admin.access` and the listed permissions.
+All IDs are decimal strings in JSON.
+
+## Public location directory
+
+`GET /v1/public/locations` lists locations marked public without requiring sign-in.
+For example, `GET /v1/public/locations?country_code=PL&city=Warsaw` matches
+both filters, ignoring case. Use `limit` and `before` to paginate.
+
+Each entry includes its ID, label, slug, display position, geographic fields
+(including coordinates), `accepts_deployments` and `has_eligible_nodes`.
+Descriptions, provider and datacenter names, creator details and vNode
+registrations stay private. Use approximate coordinates if sharing a city.
+
+`has_eligible_nodes` is true when the location is open and at least one
+registered vNode accepts deployments and is outside maintenance. This is a
+configuration check. Use the authenticated [placement preview](instances.md#automatic-placement)
+with the requested resources to check current health, capacity and networking.
+Recheck visibility when accepting a customer order. Administrators can still
+deploy to private locations.
 
 ## Location routes
 
@@ -22,7 +41,18 @@ Create returns 201:
   "label": "Warsaw",
   "slug": "warsaw",
   "description": "Primary Warsaw location",
-  "color_hex": "7C3AED"
+  "color_hex": "7C3AED",
+  "country_code": "PL",
+  "city": "Warsaw",
+  "region": "Masovia",
+  "latitude": 52.23,
+  "longitude": 21.01,
+  "timezone": "Europe/Warsaw",
+  "provider": null,
+  "datacenter": null,
+  "is_public": false,
+  "accepts_deployments": true,
+  "position": 0
 }
 ```
 
@@ -30,11 +60,19 @@ Labels contain 2–100 characters. Slugs contain 2–64 lowercase letters/digits
 separated by single hyphens and are unique. Description and color are optional;
 descriptions contain 1–5000 characters, colors six hexadecimal characters without
 `#`. Colors are normalized to uppercase. PATCH accepts these same fields; omitted
-fields stay unchanged and explicit null clears description/color.
+fields stay unchanged and explicit null clears optional fields.
+
+All geographic and provider fields are optional. Supply a two-letter country
+code, a database-recognized time zone, and at most 100 characters per text field.
+Use latitude from −90 to 90 and longitude from −180 to 180. Set or clear both
+coordinates together. Existing and new locations default to private, with
+deployments enabled. Publishing is independent of accepting new deployments.
 
 Lists accept `before` and `limit` (default 50, maximum 100). The `data` object is
 `{ "locations": [...], "next_cursor": "..." }`. Deletion returns 200, or 409 if any
-vNode still references the location. Slug collisions return 409.
+vNode still references the location. Slug collisions return 409. Both location
+lists include `has_eligible_nodes` and sort by nonnegative `position` ascending,
+then ID descending. Pass the previous page's `next_cursor` as `before`.
 
 ## vNode routes
 
@@ -59,7 +97,9 @@ Create returns 201:
   "description": "Primary Incus host",
   "endpoint": "http://10.0.0.10:22014/v1",
   "api_token": "<raw vNode bearer token, without the Bearer prefix>",
-  "maintenance_mode": false
+  "maintenance_mode": false,
+  "accepts_deployments": true,
+  "load_offset": 0
 }
 ```
 
@@ -67,15 +107,16 @@ The location must exist. Labels/descriptions use the location rules. Maintenance
 defaults to false. API tokens contain 1–4096 visible ASCII characters without
 spaces; tokens are never trimmed. The request size limit remains 16 KiB.
 
-`api_token` is write-only. Create, get, list and update responses contain metadata
-only: ID, location ID, label, description, endpoint, maintenance flag, attribution
-and timestamps. Neither the raw API token, a token hash nor the encrypted bytes
-are returned. There is no general-purpose encrypt/decrypt HTTP route or token-read
+`api_token` is write-only. Registration metadata includes the ID, location ID,
+label, description, endpoint, maintenance flag, load offset, attribution and
+timestamps. The API never returns the raw token, token hash or encrypted bytes.
+There is no general-purpose encrypt/decrypt HTTP route or token-read
 route. Successful writes return metadata even when the actor does not separately
 hold the GET permission.
 
-PATCH accepts only `location_id`, `label` and `description`; an explicit null clears
-description. IDs must be strings. Endpoint, token and maintenance changes use their
+PATCH accepts `location_id`, `label`, `description`, `accepts_deployments`
+and `load_offset`. An explicit null
+clears the description. IDs must be strings. Endpoint, token and maintenance changes use their
 own routes so a metadata editor cannot silently rotate credentials or redirect a
 stored secret.
 
@@ -100,6 +141,41 @@ Lists accept `before`, `limit`, optional `location_id` and optional
 `{ "vnodes": [...], "next_cursor": "..." }`. Missing resources return 404 and
 canonical endpoint collisions return 409. Deleting a registration removes its
 stored token; it does not delete anything on the remote host.
+
+## Choosing a vNode
+
+Set `accepts_deployments` to false on a location or registration to pause new
+instances there. Registration responses include both the vNode's own switch
+(default true) and the read-only `location_accepts_deployments`. Pausing the
+location preserves each node's individual setting. Existing workloads, customer
+access and imports are unaffected.
+
+Request `GET /v1/vnodes?location_id=<id>&maintenance_mode=false` and follow
+`next_cursor` until it is null. Use the same location ID across pages. With
+`vnodes.report`, each eligible node includes the following fields alongside its
+registration metadata.
+
+```json
+{ "load_score": 40, "load_offset": 15, "placement_score": 55 }
+```
+
+- `load_score` is the latest vNode reading, from 0 to 100. A lower score means less load.
+- `load_offset` is a registration setting. POST and PATCH accept an integer from
+  -100 to 100. New and existing registrations default to 0.
+- `placement_score` adds the offset to the measured load and clamps the result
+  to 0–100. A positive offset favors other nodes. Maintenance or a deployment
+  pause on the node or location suppresses placement even with a negative offset.
+
+The list uses cached readings. Skip nodes with no `placement_score`. Zero is valid.
+Scores are absent for unavailable, stale or incomplete readings and older vNodes.
+The offset never changes resource limits or allocates capacity. To let vPanel
+choose a compatible host, [create by location](instances.md#automatic-placement).
+Use `POST /v1/instances/placement` to preview a choice without reserving it.
+
+`GET /v1/vnodes/{id}/report` includes `load_offset` and nullable `placement_score`.
+`sample.host.load` contains the unadjusted `score` and the `cpu`, `memory` and
+`disk` percentages. Each history entry includes the unadjusted `load_score`.
+The separate `load_average` field contains Linux load averages.
 
 ## Monitoring and diagnostics
 

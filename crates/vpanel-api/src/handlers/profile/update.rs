@@ -34,7 +34,7 @@ pub async fn update(
         .limits
         .check(
             "profile-update",
-            &actor.principal.user_id.to_string(),
+            &actor.principal.session()?.user_id.to_string(),
             30,
             60,
         )

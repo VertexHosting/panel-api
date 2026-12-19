@@ -144,7 +144,7 @@ impl VNodeService {
             .record(
                 &mut tx,
                 Change {
-                    actor_id: current.principal.user_id,
+                    actor: current.principal,
                     resource: "instance",
                     resource_id: id,
                     action,

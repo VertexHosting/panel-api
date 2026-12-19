@@ -114,13 +114,14 @@ their own access rules.
 
 ## API
 
-Every route below is under `/v1` and requires a bearer session. Responses use the
+Every route below is under `/v1` and requires authentication. [API keys](auth.md#api-keys)
+can use a subset of routes with explicitly selected permissions. Responses use the
 standard kaomoji envelope. All IDs and permission bitfields are JSON strings.
 
 | Method | Route | Required permission |
 | --- | --- | --- |
 | GET | `/permissions` | `permissions.view_catalog` |
-| GET | `/me/permissions` | Authenticated account |
+| GET | `/me/permissions` | Authenticated account or API key |
 | GET | `/me/roles` | Authenticated account |
 | GET | `/roles` | `roles.view` |
 | POST | `/roles` | `roles.create` |
@@ -248,6 +249,27 @@ A profile patch containing two fields requires both flags and never partially
 applies one field. Current-session POST `/auth/logout` remains usable without a
 permission grant.
 
+### Personal API keys
+
+`api_keys.create` (185) allows creation and use of scoped keys. It is off by
+default for ordinary users. `POST /me/api-keys` also requires the current
+password. With a login session, users can list and revoke their own keys
+through `GET /me/api-keys` and `DELETE /me/api-keys/{id}` even after losing
+the grant. A key cannot call any of these management routes.
+
+### Panel API keys
+
+All three routes require a login session, `admin.access` and
+`panel_api_keys.view` (186). `GET /api-keys` lists active keys.
+`POST /api-keys` also requires `panel_api_keys.create` (187) and the
+current password. `DELETE /api-keys/{id}` also requires
+`panel_api_keys.revoke` (188) and can retire any panel key.
+
+Restrict creation to trusted operators. They can delegate supported
+panel-wide permissions they hold, and those grants survive changes to
+the creator's roles and account. A panel key has no user or workspace
+membership. Neither type of key can manage keys or inherit Administrator.
+
 ## Catalog and future features
 
 `GET /permissions` returns each permission's `name`, `bit`, decimal-string `value`,
@@ -302,9 +324,13 @@ access require a lower target whose effective grants the actor holds. Use the
 existing member role routes for role changes, including lower roles on yourself.
 Email changes invalidate sessions and outstanding links and require fresh
 verification. Disabling also revokes all sessions and links. Re-enabling retains
-existing roles. Deletion is a soft delete that reserves the username and email,
-clears memberships and unassigns personal instances. Workspace owners need to
-resolve their ownership before deletion.
+existing roles.
+
+`DELETE /users/{user_id}` permanently deletes the account by default and frees
+the username and email for reuse. Pass `?soft_delete=true` to keep the account
+record and reserve both. Both modes revoke sessions and links, remove roles
+and workspace memberships, and unassign personal instances. Transfer or remove
+owned workspaces before deleting the account.
 
 ## Panel config
 
@@ -405,8 +431,21 @@ access transaction lock, following `RoleService::begin_mutation`.
 
 ## Instances
 
-Bits 112–143 identify [instance actions](instances.md). The same action uses
+Bits 112–143 and 176–184 identify [instance actions](instances.md). The same action uses
 the same bit in both scopes. Each scope requires its own `instances.view` (112).
+The [suspension actions](instances.md#suspension) are admin-only.
+`instances.suspend` (176) includes a graceful shutdown request, while
+`instances.unsuspend` (177) restores access without starting the instance.
+`instances.force_stop` (178) allows an immediate power cut in either scope.
+Grant it separately from `instances.stop` (118). It is excluded from the
+initial customer defaults.
+
+Backup grants are opt-in. Grant `instances.backups_view` (179) for all
+backup actions. Creating (180) and downloading (181) also require file read
+access. Restoring (182) requires both file read and write access. Deletion
+(183) frees the slot. Only admins with `instances.backup_slots` (184) and
+backup visibility can configure slots, storage engines and size limits.
+Backups can contain historical data. Check them before reassigning an instance.
 
 For example, to allow a customer to reinstall their own instances, grant
 `instances.reinstall` (122) in **Own & shared**. View can come from another

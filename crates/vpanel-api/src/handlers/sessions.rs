@@ -43,9 +43,10 @@ pub async fn list(
         .list(&access.actor.principal)
         .await?;
 
+    let current_id = access.actor.principal.session()?.session_id;
     let output = sessions
         .into_iter()
-        .map(|session| Output::new(session, access.actor.principal.session_id))
+        .map(|session| Output::new(session, current_id))
         .collect();
 
     Ok(ApiResponse::ok(output))
@@ -80,12 +81,16 @@ pub async fn revoke_all(
 
 pub async fn logout(
     State(state): State<AppState>,
-    Authenticated(principal): Authenticated,
+    Authenticated(login): Authenticated,
 ) -> Result<ApiResponse<&'static str>, ApiError> {
+    use crate::services::sessions::{Login, Principal};
+    let Login::User(user) = login else {
+        return Err(ApiError::Unauthorized);
+    };
     state
         .services
         .sessions
-        .revoke(&principal, principal.session_id)
+        .revoke(&Principal::User(user.principal), user.principal.session_id)
         .await?;
 
     Ok(ApiResponse::ok("Logged out"))

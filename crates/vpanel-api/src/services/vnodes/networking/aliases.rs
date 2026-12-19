@@ -110,7 +110,7 @@ impl VNodeService {
             .record(
                 &mut tx,
                 Change {
-                    actor_id: principal.user_id,
+                    actor: *principal,
                     resource: "vnode",
                     resource_id: id,
                     action: "vnode.allocation_alias_changed",

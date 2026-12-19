@@ -77,6 +77,16 @@ pub(super) fn routes() -> Router<AppState> {
 pub(super) fn admin_routes() -> Router<AppState> {
     Router::new()
         .nest("/instances", inventory(Scope::Admin))
+        .route(
+            "/instances",
+            post(h::place).layer(DefaultBodyLimit::max(12 * 1024 * 1024 + 128 * 1024)),
+        )
+        .route(
+            "/instances/placement",
+            post(h::preview_placement).layer(DefaultBodyLimit::max(128 * 1024)),
+        )
+        .route("/instances/{id}/suspend", post(h::suspend::<true>))
+        .route("/instances/{id}/unsuspend", post(h::suspend::<false>))
         .route("/instances/{id}/allocation-name", put(h::rename_allocation))
         .route(
             "/blueprints",
