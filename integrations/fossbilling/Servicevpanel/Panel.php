@@ -15,15 +15,36 @@ final class Panel
     {
         $base = self::base('VPANEL_API_URL');
         $this->api = str_ends_with($base, '/v1') ? $base : $base . '/v1';
-        $this->token = trim((string) getenv('VPANEL_API_KEY'));
+        $this->token = self::setting('VPANEL_API_KEY');
         if (!preg_match('/^vpa_[a-f0-9]{64}$/D', $this->token)) {
             throw new InformationException('Configure a panel-owned VPANEL_API_KEY in FOSSBilling.');
         }
     }
 
+    // Docker cron jobs don't necessarily inherit the web process environment.
+    // Keep the API URL and its token together, even if a secret is incomplete.
+    public static function setting(string $key): string
+    {
+        static $settings;
+        if ($settings === null) {
+            $path = '/run/secrets/vpanel.json';
+            $config = [];
+            if (is_file($path)) {
+                $config = json_decode((string) file_get_contents($path), true);
+                if (!is_array($config) || !$config) {
+                    throw new InformationException('Check the vPanel configuration in /run/secrets/vpanel.json.');
+                }
+            }
+            $settings = $config;
+        }
+        $value = $settings ? ($settings[$key] ?? null) : getenv($key);
+
+        return is_string($value) ? trim($value) : '';
+    }
+
     private static function base(string $key): string
     {
-        $url = rtrim(trim((string) getenv($key)), '/');
+        $url = rtrim(self::setting($key), '/');
         $parts = parse_url($url);
         if (!filter_var($url, FILTER_VALIDATE_URL) || ($parts['scheme'] ?? '') !== 'https'
             || isset($parts['user']) || isset($parts['pass']) || isset($parts['fragment']) || isset($parts['query'])) {

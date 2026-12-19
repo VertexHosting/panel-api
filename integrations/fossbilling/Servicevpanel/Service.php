@@ -152,7 +152,7 @@ final class Service implements InjectionAwareInterface
         }
         $user = $panel->account($email);
         if ($user === null) {
-            if ($row['user_id'] !== null || getenv('VPANEL_INVITE_USERS') !== '1') {
+            if ($row['user_id'] !== null || Panel::setting('VPANEL_INVITE_USERS') !== '1') {
                 throw new InformationException('A vPanel account with the verified billing email is required.');
             }
             $name = trim($client->getFirstName() . ' ' . $client->getLastName());

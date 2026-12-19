@@ -22,6 +22,8 @@ VPANEL_INVITE_USERS=0
 
 The API URL may include a trailing `/v1`. The website URL is for links from customer orders and the staff area. Both must use HTTPS. Use the final addresses since redirects are disabled. Keep the key in server secrets and rotate it before expiry. Its grants apply across the panel.
 
+For Docker, mount a read-only JSON file at `/run/secrets/vpanel.json` in the app and any separate cron container. Use the same variable names as JSON keys with string values. When this file exists it replaces all four environment settings, so a cron job with a different environment still uses the same server and credential. Restrict the file to the PHP service account. After rotating a bind-mounted file, recreate the app container to pick up the replacement.
+
 With invites off, the customer needs a vPanel account with the same verified email as their billing account. With `VPANEL_INVITE_USERS=1`, a missing account receives a vPanel setup email. Configure outgoing mail in vPanel first. Customers set their own passwords.
 
 | Optional feature | Additional key permissions |
