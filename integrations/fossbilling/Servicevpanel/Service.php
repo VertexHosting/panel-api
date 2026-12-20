@@ -101,8 +101,18 @@ final class Service implements InjectionAwareInterface
 
                 return;
             }
-            if (!in_array($row['state'], ['new', 'queued', 'waiting', 'assigning'], true)) {
+            if (!in_array($row['state'], ['new', 'queued', 'billing', 'waiting', 'assigning'], true)) {
                 throw new InformationException('Check the existing vPanel deployment before retrying activation.');
+            }
+            $client = $this->di['em']->find(Client::class, (int) $row['client_id']);
+            if (!$client || $client->getStatus() !== Client::ACTIVE) {
+                throw new InformationException('Activate the billing account before provisioning.');
+            }
+            if (!$client->getEmailApproved()) {
+                if ($row['instance_id'] === null) {
+                    $this->save($row, 'billing');
+                }
+                throw new InformationException('Verify the billing email address before provisioning.');
             }
             // Checkout can still roll back the order and its mapping. Wait for the commit.
             if ($this->db->isTransactionActive()) {
@@ -111,10 +121,11 @@ final class Service implements InjectionAwareInterface
                 }
                 throw new InformationException('vPanel activation is queued for the billing cron after checkout.');
             }
-            if ($row['state'] === 'queued') {
+            // Leave the retry queue before calling vPanel. Only expected waits can rejoin it.
+            if (in_array($row['state'], ['queued', 'billing', 'waiting'], true)) {
                 $this->save($row, 'new');
             }
-            $owner = $this->verifiedOwner($panel, $row);
+            $owner = $this->verifiedOwner($panel, $row, $client);
             if ($row['instance_id'] === null) {
                 $plan = json_decode($row['plan'], true, 32, JSON_THROW_ON_ERROR);
                 $plan['instance']['name'] = 'Order-' . (int) $order->id;
@@ -140,12 +151,8 @@ final class Service implements InjectionAwareInterface
         });
     }
 
-    private function verifiedOwner(Panel $panel, array &$row): string
+    private function verifiedOwner(Panel $panel, array &$row, Client $client): string
     {
-        $client = $this->di['em']->find(Client::class, (int) $row['client_id']);
-        if (!$client || !$client->getEmailApproved() || $client->getStatus() !== Client::ACTIVE) {
-            throw new InformationException('Activate the billing account and verify its email before provisioning.');
-        }
         $email = trim((string) $client->getEmail());
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             throw new InformationException('Check the billing account email address.');
@@ -174,6 +181,35 @@ final class Service implements InjectionAwareInterface
         throw new InformationException('Waiting for email verification in vPanel. Activation will resume on the billing cron.');
     }
 
+    public static function onAfterClientOrderCreate(\Box_Event $event): void
+    {
+        $clientId = (int) ($event->getParameters()['client_id'] ?? 0);
+        if ($clientId <= 0) {
+            return;
+        }
+        $di = $event->getDi();
+        try {
+            // A cart can contain multiple services, but the event only gives the main order ID.
+            self::markDeferredOrdersPending($di['dbal'], $clientId);
+        } catch (\Throwable) {
+            // Checkout has committed. Let cron reconcile the display status on its next run.
+            $di['logger']->info('Could not refresh pending vPanel orders for client #%s.', $clientId);
+        }
+    }
+
+    private static function markDeferredOrdersPending(Connection $db, ?int $clientId = null): void
+    {
+        // FOSSBilling treats any successful activate() as live and any exception as failed.
+        // Restore pending setup after it handles a deferral, preserving real deployment errors.
+        $db->executeStatement(<<<'SQL'
+            UPDATE client_order o JOIN service_vpanel s ON s.order_id = o.id AND s.id = o.service_id
+            SET o.status = 'pending_setup', o.updated_at = NOW()
+            WHERE o.service_type = 'vpanel' AND o.status = 'failed_setup' AND o.unpaid_invoice_id IS NULL
+              AND o.client_id = s.client_id AND o.product_id = s.product_id AND s.instance_id IS NULL
+              AND s.state IN ('queued', 'billing', 'waiting') AND (? IS NULL OR o.client_id = ?)
+            SQL, [$clientId, $clientId]);
+    }
+
     public static function onAfterAdminCronRun(\Box_Event $event): void
     {
         $di = $event->getDi();
@@ -181,7 +217,9 @@ final class Service implements InjectionAwareInterface
         $pending = $db->fetchAllAssociative(<<<'SQL'
             SELECT s.id, s.order_id, s.user_id, s.endpoint, s.state
             FROM service_vpanel s JOIN client_order o ON o.id = s.order_id AND o.service_id = s.id
-            WHERE s.state IN ('queued', 'waiting') AND o.service_type = 'vpanel' AND o.status = 'failed_setup'
+            JOIN client c ON c.id = s.client_id AND c.status = 'active' AND c.email_approved = 1
+            WHERE s.state IN ('queued', 'billing', 'waiting') AND s.instance_id IS NULL
+              AND o.service_type = 'vpanel' AND o.status IN ('pending_setup', 'failed_setup')
               AND o.client_id = s.client_id AND o.product_id = s.product_id AND o.unpaid_invoice_id IS NULL
             ORDER BY s.updated_at, s.id LIMIT 10
             SQL);
@@ -198,13 +236,14 @@ final class Service implements InjectionAwareInterface
                 }
                 $orders = $di['mod_service']('order');
                 $order = $orders->getOrderRepository()->find((int) $row['order_id']);
-                if ($order && $order->getStatus() === Order::STATUS_FAILED_SETUP) {
+                if ($order && in_array($order->getStatus(), [Order::STATUS_PENDING_SETUP, Order::STATUS_FAILED_SETUP], true)) {
                     $orders->activateOrder($order);
                 }
             } catch (\Throwable) {
                 $di['logger']->info('Review vPanel activation for order #%s.', $row['order_id']);
             }
         }
+        self::markDeferredOrdersPending($db);
     }
 
     public function suspend(\Model_ClientOrder $order, $service = null): bool

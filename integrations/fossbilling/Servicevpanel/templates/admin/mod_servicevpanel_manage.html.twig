@@ -3,6 +3,8 @@
     <p>{{ 'Provisioning status'|trans }} <strong>{{ service.state|e }}</strong></p>
     {% if service.state == 'queued' %}
         <p>{{ 'Activation is queued for the billing cron after checkout.'|trans }}</p>
+    {% elseif service.state == 'billing' %}
+        <p>{{ 'Waiting for the customer to verify their FOSSBilling email address. The billing cron will resume setup automatically.'|trans }}</p>
     {% elseif service.state == 'waiting' %}
         <p>{{ 'Waiting for the customer to finish vPanel email verification. The billing cron will retry activation.'|trans }}</p>
     {% elseif service.state == 'creating' %}

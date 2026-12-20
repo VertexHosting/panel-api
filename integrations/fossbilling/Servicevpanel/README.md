@@ -8,7 +8,7 @@ This module adds a **Vpanel** product type to FOSSBilling 0.8.9. FOSSBilling han
 2. In **vPanel → Admin → API keys**, create a dedicated panel key. Start with **Basic provisioning** and add `users.view`, `instances.assign`, `instances.suspend` and `instances.unsuspend`. Add the optional grants below only as needed.
 3. Set the environment variables below for **both** the PHP process serving FOSSBilling and the PHP command running its cron. Reload PHP-FPM after changing its environment. With PHP-FPM you can pass individual variables through the pool configuration, for example `env[VPANEL_API_KEY] = $VPANEL_API_KEY` if the service already receives the key. The module uses PHP's `getenv()`. It does not read a .env file.
 4. Extract the archive **inside** the FOSSBilling `modules/` directory. Check for `modules/Servicevpanel/Service.php`. Enable vPanel under Extensions. PHP needs cURL and mbstring. The module creates `service_vpanel` in the FOSSBilling MySQL database.
-5. Enable billing email verification and run the usual FOSSBilling cron. If the cron hook hasn't appeared yet, reconnect hooks in FOSSBilling.
+5. Configure outgoing mail and enable email verification in FOSSBilling. Run the usual billing cron. After upgrading, reconnect hooks so both `onAfterClientOrderCreate` and `onAfterAdminCronRun` are registered.
 6. Create a product of type **Vpanel**, set pricing and choose setup **after payment**. Disable quantity selection. Open the product's configuration tab, fill in the plan and save it before listing the product.
 
 ### Server environment
@@ -52,14 +52,15 @@ Use the application's port names. vPanel picks a free public port. Each entry ca
 ## What happens to an order
 
 - The module saves the administrator's plan at first activation. A customer can select the billing period. The server validates a quantity of one and ignores client-supplied provisioning settings.
-- Checkout can activate an order before the MySQL transaction commits. The module defers those deployments to cron. While queued or waiting for vPanel email verification, FOSSBilling shows `failed_setup`. The module checks up to ten pending orders per cron run and skips orders with outstanding invoices.
+- Checkout can request activation before MySQL commits the order. The module waits for the commit and leaves the order in **Pending setup**. Cron checks up to ten orders per run and skips outstanding invoices and unverified billing accounts.
+- The staff vPanel tab shows the current wait. `billing` requires a verified FOSSBilling address, `queued` waits for cron and `waiting` requires the customer to finish vPanel account setup. After verification, cron resumes the same order. An address with a `+tag` counts as a separate account.
 - For a verified customer, the module checks capacity and asks vPanel to create `Order-<order ID>`. It saves the instance ID before assigning the account. **Open vPanel** appears on the active order. Installation may still be running.
 - Renewal reuses the same instance. Billing suspension and cancellation request a stop and block access. Restoring access leaves the power state alone. Order deletion also requests suspension. **No action deletes the guest or frees its storage.** Review retention and remove retired guests manually. Uninstalling keeps the order mappings.
 - Moving an instance to a workspace, changing owners or changing the configured API endpoint requires staff review. Product edits apply to new mappings. Existing orders keep their saved plan.
 
 ## Troubleshooting
 
-In the staff order view, check status history and the vPanel tab. For an account that hasn't verified its billing email, verify the address first and retry activation. For missing capacity, check the vNode's deployment flag, resources, bridge and available ports. A retry in `assigning` uses the recorded ID. If suspension fails, check both panel access and guest power before retrying.
+In the staff order view, check the vPanel tab. FOSSBilling can record a failed activation in the history when setup is deferred. The checkout hook and cron restore the current status to **Pending setup** for those waits. Older orders in `new` that failed billing verification before version 0.1.2 need a manual retry after verification. For missing capacity, check the vNode's deployment flag, resources, bridge and available ports. A retry in `assigning` uses the recorded ID. If suspension fails, check both panel access and guest power before retrying.
 
 If an order stays in `creating`, a request might have succeeded without returning an ID. **Don't submit another create request.** Check the vPanel audit log, instance inventory and vNode inventory. Wait for in-flight work to finish. Inspect the mapping in the FOSSBilling database, replacing 123 with the actual order ID.
 
