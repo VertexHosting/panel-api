@@ -88,6 +88,14 @@ Email verification is required before login, so choose an authorized sender.
 See [docs/auth.md](docs/auth.md) for request bodies, frontend email links, session
 behavior and security limits.
 
+## Frontend extensions
+
+Install a `.vpx` once for all replicas. PostgreSQL stores the package, its
+assets and user grants. [Set up the isolated asset host and try Billing](docs/extensions.md).
+Set the public origin once in **Administration → Extensions → Set up hosting**.
+All API replicas read it from PostgreSQL. The separate asset listener defaults to
+`127.0.0.1:22018` and serves no packages until you set an origin.
+
 ## Roles and permissions
 
 After registering and verifying your account, bootstrap ownership explicitly:

@@ -125,9 +125,13 @@ impl SettingsService {
 
         let mut fields = Vec::new();
         if let Some(value) = input.frontend_url {
-            settings.frontend_url = mail::frontend(&value)
-                .map_err(Error::Validation)?
-                .to_string();
+            let url = mail::frontend(&value).map_err(Error::Validation)?;
+            super::extensions::hosting::check_separation(
+                &url,
+                settings.extension_origin.as_deref(),
+            )
+            .map_err(Error::Validation)?;
+            settings.frontend_url = url.to_string();
             fields.push("frontend_url");
         }
         if let Some(value) = input.email_from_address {

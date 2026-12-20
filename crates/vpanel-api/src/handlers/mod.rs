@@ -2,6 +2,7 @@ pub mod access;
 pub mod api_keys;
 pub mod auth;
 pub mod blueprints;
+pub mod extensions;
 pub mod health;
 pub mod help;
 pub mod instances;

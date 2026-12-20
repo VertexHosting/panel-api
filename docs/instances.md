@@ -472,5 +472,6 @@ For streamed file jobs require a final complete NDJSON record. WebSockets use
 the same origin policy and session cookie as the panel. Forward HTTP upgrades
 and disable buffering for streaming responses in reverse proxies. Terminal
 bytes and log output are binary. Use text JSON for resize and application frames.
-Open sockets recheck session and access every five seconds. Audit events record
-requested changes and connections without command text, file data or secrets.
+Open sockets recheck session and access every five seconds. The audit log records
+requested changes and guest terminal requests. It skips application console and
+log stream connections and excludes command text, file data and secrets.

@@ -148,8 +148,15 @@ impl VNodeService {
             let node = self.connect(&self.credentials(row.vnode_id).await?).await?;
             (row, node)
         } else {
-            self.dispatch(&actor, scope, id, op.permission, op.event, import.as_ref())
-                .await?
+            self.dispatch(
+                &actor,
+                scope,
+                id,
+                op.permission,
+                Some(op.event),
+                import.as_ref(),
+            )
+            .await?
         };
 
         // Only the allowlisted suffix is used. Node, remote ID and credentials

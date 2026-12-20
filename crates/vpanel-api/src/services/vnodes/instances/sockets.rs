@@ -77,15 +77,11 @@ impl VNodeService {
         upgrade: WebSocketUpgrade,
     ) -> Result<Response, ApiError> {
         let permission = channel(&path).ok_or(ApiError::NotFound)?;
+        // The overview auto-connects to application output. Only a terminal opens a root shell.
+        let action =
+            matches!(permission, InstancesTerminal).then_some("instance.terminal_requested");
         let (row, node) = self
-            .dispatch(
-                &actor,
-                scope,
-                id,
-                permission,
-                "instance.console_requested",
-                None,
-            )
+            .dispatch(&actor, scope, id, permission, action, None)
             .await?;
         let key = generate_key();
         let expected = derive_accept_key(key.as_bytes());

@@ -7,6 +7,7 @@ use std::{env, net::SocketAddr, num::NonZeroU32};
 pub struct Config {
     pub encryption: encryption::EncryptionConfig,
     pub api_host: SocketAddr,
+    pub extension_host: Option<SocketAddr>,
     pub database_url: String,
     pub db_max_connections: NonZeroU32,
 }
@@ -29,6 +30,14 @@ impl Config {
             .parse()
             .map_err(Error::ApiHost)?;
 
+        // API-only replicas can leave asset serving to a different group of replicas.
+        let extension_host = match setting("EXTENSION_HOST", "127.0.0.1:22018")?.as_str() {
+            "off" => None,
+            value => Some(value.parse().map_err(|_| {
+                Error::Configuration("EXTENSION_HOST must be an IP and port or off")
+            })?),
+        };
+
         let db_max_connections = setting("DB_MAX_CONNECTIONS", "10")?
             .parse()
             .map_err(Error::MaxConnections)?;
@@ -38,6 +47,7 @@ impl Config {
         Ok(Self {
             encryption,
             api_host,
+            extension_host,
             database_url,
             db_max_connections,
         })

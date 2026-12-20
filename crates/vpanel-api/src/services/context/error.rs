@@ -34,6 +34,9 @@ pub enum Error {
     #[error(transparent)]
     Remote(#[from] crate::services::vnodes::transport::Failure),
 
+    #[error(transparent)]
+    Security(#[from] crate::security::Error),
+
     #[error("Service database operation failed")]
     Database(#[source] sqlx::Error),
 
@@ -50,6 +53,9 @@ pub enum Error {
 impl From<sqlx::Error> for Error {
     fn from(error: sqlx::Error) -> Self {
         if let Some(database) = error.as_database_error() {
+            if database.constraint() == Some("extensions_slug_key") {
+                return Self::Conflict("An extension with this ID is already installed");
+            }
             if database.constraint() == Some("vpanel_config_theme") {
                 return Self::Conflict("The theme is in use or its base layout does not match");
             }

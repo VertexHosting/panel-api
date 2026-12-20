@@ -92,7 +92,7 @@ fn require_port_access(actor: &Actor) -> Result<(), Error> {
     Ok(())
 }
 
-fn authorize(
+pub(crate) fn authorize(
     actor: &Actor,
     scope: Scope,
     row: &Instance,
@@ -268,7 +268,7 @@ impl VNodeService {
         scope: Scope,
         id: i64,
         permission: Permission,
-        action: &'static str,
+        action: Option<&'static str>,
         import: Option<&menus::MenuImport>,
     ) -> Result<(Instance, Connection), Error> {
         let (mut tx, current) = self.context.authorized(&actor.principal).await?;
@@ -283,18 +283,20 @@ impl VNodeService {
         let credentials = credentials::lock(&mut tx, row.vnode_id)
             .await?
             .ok_or(Error::NotFound("vNode not found"))?;
-        let event = Change {
-            actor: actor.principal,
-            resource: "instance",
-            resource_id: id,
-            action,
-            details: json!({
-                "permission": permission as u16,
-                "workspace": scope == Scope::Workspace,
-                "vnode_id": row.vnode_id.to_string(),
-            }),
-        };
-        self.context.record(&mut tx, event).await?;
+        if let Some(action) = action {
+            let event = Change {
+                actor: actor.principal,
+                resource: "instance",
+                resource_id: id,
+                action,
+                details: json!({
+                    "permission": permission as u16,
+                    "workspace": scope == Scope::Workspace,
+                    "vnode_id": row.vnode_id.to_string(),
+                }),
+            };
+            self.context.record(&mut tx, event).await?;
+        }
         tx.commit().await?;
         Ok((row, self.connect(&credentials).await?))
     }

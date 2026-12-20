@@ -166,6 +166,12 @@ catalog! {
     PanelApiKeysView = 186 => ("panel_api_keys.view", "List panel API keys and their grants without seeing secrets", false, true),
     PanelApiKeysCreate = 187 => ("panel_api_keys.create", "Issue independent panel keys with permissions you hold. Grants persist after you lose access.", false, true),
     PanelApiKeysRevoke = 188 => ("panel_api_keys.revoke", "Revoke any panel API key and disconnect its integration", false, true),
+    ExtensionsView = 189 => ("extensions.view", "View installed extensions, their configuration and user grants", false, true),
+    ExtensionsInstall = 190 => ("extensions.install", "Install, replace and download .vpx packages", false, true),
+    ExtensionsManage = 191 => ("extensions.manage", "Enable extensions and set their audience and backend origin", false, true),
+    ExtensionsSecrets = 192 => ("extensions.secrets", "Rotate backend secrets that redeem extension sign-in codes", false, true),
+    ExtensionsDelete = 193 => ("extensions.delete", "Uninstall extensions and delete their configuration", false, true),
+    ExtensionsHost = 194 => ("extensions.host", "Change the shared origin serving all installed extension pages", false, true),
 }
 
 pub struct Definition {

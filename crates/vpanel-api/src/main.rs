@@ -71,6 +71,15 @@ async fn main() -> Result<()> {
         .await
         .map_err(Error::Bind)?;
 
+    let asset_listener = match config.extension_host {
+        Some(address) => {
+            let listener = TcpListener::bind(address).await.map_err(Error::Bind)?;
+            tracing::info!(%address, "Extension asset listener ready");
+            Some(listener)
+        }
+        None => None,
+    };
+
     let encryption = services::encryption::EncryptionService::new(config.encryption);
     services::panel_settings::initialize(&pool, &ids, &encryption).await?;
     let (mail, mut mail_worker) =
@@ -103,8 +112,16 @@ async fn main() -> Result<()> {
     tracing::info!("Authentication, permissions, sessions and email worker initialized");
 
     // 5. Build routes and serve until shutdown or worker lease loss.
-    let app = api::routes(state);
-    let server_result = server::serve(listener, app, &lease, started).await;
+    let app = api::routes(state.clone());
+    let server = server::serve(listener, app, &lease, started);
+    let server_result = if let Some(assets) = asset_listener {
+        tokio::select! {
+            result = server => result,
+            result = axum::serve(assets, api::extensions::assets(state)) => result.map_err(Error::Serve),
+        }
+    } else {
+        server.await
+    };
 
     imports.abort();
     let _ = imports.await;

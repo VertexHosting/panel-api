@@ -57,7 +57,10 @@ pub async fn lookup(
     Member(actor): Member,
     input: Result<Query<Lookup>, axum::extract::rejection::QueryRejection>,
 ) -> Result<ApiResponse<Output<DirectoryUser>>, ApiError> {
-    if actor.require(Permission::RolesAssign).is_err() {
+    let extension_manager = actor.require(Permission::UsersView).is_ok()
+        && actor.require(Permission::ExtensionsView).is_ok()
+        && actor.require(Permission::ExtensionsManage).is_ok();
+    if !extension_manager && actor.require(Permission::RolesAssign).is_err() {
         actor.require(Permission::InstancesView)?;
         actor.require(Permission::InstancesAssign)?;
     }

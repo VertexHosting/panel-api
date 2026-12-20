@@ -1,5 +1,6 @@
 mod access;
 pub(crate) mod browser;
+pub mod extensions;
 mod instances;
 mod inventory;
 mod workspaces;
@@ -88,6 +89,7 @@ fn admin_routes(state: AppState) -> Router<AppState> {
             "/api-keys/{id}",
             axum::routing::delete(api_keys::revoke).layer(axum::Extension(KeyScope::Panel)),
         )
+        .merge(extensions::admin_routes())
         .merge(access::admin_routes())
         .merge(inventory::routes())
         .merge(instances::admin_routes())
@@ -100,6 +102,7 @@ fn admin_routes(state: AppState) -> Router<AppState> {
 pub fn routes(state: AppState) -> Router {
     let v1 = Router::new()
         .merge(admin_routes(state.clone()))
+        .merge(extensions::routes())
         .merge(access::routes())
         .merge(instances::routes())
         .merge(workspaces::routes())
@@ -149,6 +152,7 @@ pub fn routes(state: AppState) -> Router {
         .allow_headers([
             header::AUTHORIZATION,
             header::CONTENT_TYPE,
+            header::IF_MATCH,
             axum::http::HeaderName::from_static("x-vpanel-client"),
         ])
         .allow_methods([

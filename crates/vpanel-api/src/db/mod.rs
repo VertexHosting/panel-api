@@ -1,6 +1,7 @@
 pub mod audit;
 pub mod auth;
 pub mod blueprints;
+pub mod extensions;
 pub mod instances;
 pub mod migrations;
 pub mod panel_config;

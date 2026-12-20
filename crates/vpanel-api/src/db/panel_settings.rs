@@ -8,6 +8,7 @@ use sqlx::{Executor, PgPool, Postgres, types::Json};
 pub struct Settings {
     pub id: i64,
     pub frontend_url: String,
+    pub extension_origin: Option<String>,
     pub email_from_address: String,
     pub email_from_name: String,
     pub mail_provider: Provider,
@@ -21,7 +22,7 @@ pub async fn current<'e>(
     executor: impl Executor<'e, Database = Postgres>,
 ) -> Result<Settings, sqlx::Error> {
     sqlx::query_as(
-        "SELECT id, frontend_url, email_from_address, email_from_name,
+        "SELECT id, frontend_url, extension_origin, email_from_address, email_from_name,
                 mail_provider, resend_api_key_encrypted, smtp_config,
                 smtp_password_encrypted, revision FROM panel_settings",
     )
@@ -33,6 +34,15 @@ pub async fn current<'e>(
 pub async fn frontend_url(pool: &PgPool) -> Result<String, sqlx::Error> {
     sqlx::query_scalar("SELECT frontend_url FROM panel_settings")
         .fetch_one(pool)
+        .await
+}
+
+// Read both origins in one snapshot without loading any email credentials.
+pub async fn extension_host<'e>(
+    executor: impl Executor<'e, Database = Postgres>,
+) -> Result<(String, Option<String>, i64), sqlx::Error> {
+    sqlx::query_as("SELECT frontend_url, extension_origin, revision FROM panel_settings")
+        .fetch_one(executor)
         .await
 }
 
@@ -80,7 +90,7 @@ pub async fn update(
         "UPDATE panel_settings SET frontend_url = $2, email_from_address = $3,
              email_from_name = $4, resend_api_key_encrypted = $5,
              mail_provider = $7, smtp_config = $8, smtp_password_encrypted = $9,
-             revision = revision + 1, updated_at = now()
+             extension_origin = $10, revision = revision + 1, updated_at = now()
          WHERE id = $1 AND revision = $6 RETURNING revision",
     )
     .bind(settings.id)
@@ -92,6 +102,7 @@ pub async fn update(
     .bind(settings.mail_provider)
     .bind(&settings.smtp_config)
     .bind(&settings.smtp_password_encrypted)
+    .bind(&settings.extension_origin)
     .fetch_optional(&mut **tx)
     .await
 }

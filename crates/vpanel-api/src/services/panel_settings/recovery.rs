@@ -14,6 +14,11 @@ pub async fn set_frontend_url(pool: &PgPool, ids: &IdService, value: &str) -> Re
     let mut settings = panel_settings::current(&mut *tx)
         .await
         .map_err(Error::Database)?;
+    crate::services::extensions::hosting::check_separation(
+        &url,
+        settings.extension_origin.as_deref(),
+    )
+    .map_err(Error::Configuration)?;
     settings.frontend_url = url.to_string();
 
     panel_settings::update(&mut tx, &settings)

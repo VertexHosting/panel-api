@@ -22,6 +22,22 @@ impl Token {
         Self::generate("vpa_")
     }
 
+    pub fn extension_secret() -> Result<Self, Error> {
+        Self::generate("vpxs_")
+    }
+
+    pub fn extension_code() -> Result<Self, Error> {
+        Self::generate("vpxc_")
+    }
+
+    pub fn extension_frame() -> Result<Self, Error> {
+        Self::generate("vpxf_")
+    }
+
+    pub fn extension_preview() -> Result<Self, Error> {
+        Self::generate("vpxp_")
+    }
+
     pub fn verification() -> Result<Self, Error> {
         Self::generate("vpv_")
     }
@@ -47,6 +63,22 @@ pub fn api_key_hash(raw: &str) -> Option<Vec<u8>> {
 
 pub fn panel_api_key_hash(raw: &str) -> Option<Vec<u8>> {
     validated_hash(raw, "vpa_")
+}
+
+pub fn extension_secret_hash(raw: &str) -> Option<Vec<u8>> {
+    validated_hash(raw, "vpxs_")
+}
+
+pub fn extension_code_hash(raw: &str) -> Option<Vec<u8>> {
+    validated_hash(raw, "vpxc_")
+}
+
+pub fn extension_frame_hash(raw: &str) -> Option<Vec<u8>> {
+    validated_hash(raw, "vpxf_")
+}
+
+pub fn extension_preview_hash(raw: &str) -> Option<Vec<u8>> {
+    validated_hash(raw, "vpxp_")
 }
 
 pub fn verification_hash(raw: &str) -> Option<Vec<u8>> {

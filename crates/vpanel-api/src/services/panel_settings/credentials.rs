@@ -3,9 +3,9 @@ use crate::{
     db::panel_settings::{self, Settings},
     error::{Error, Result},
     services::{
+        context::Error as SettingsError,
         encryption::{Context, EncryptionService},
         ids::IdService,
-        context::Error as SettingsError,
     },
 };
 use sqlx::{PgPool, types::Json};
@@ -136,6 +136,7 @@ pub async fn initialize(
         let mut settings = Settings {
             id,
             frontend_url: seed.frontend_url.to_string(),
+            extension_origin: None,
             email_from_address: seed.sender_address,
             email_from_name: seed.sender_name,
             mail_provider: Provider::Resend,

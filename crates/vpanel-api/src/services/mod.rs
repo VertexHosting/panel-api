@@ -6,6 +6,7 @@ pub mod blueprints;
 pub mod context;
 pub mod encryption;
 pub mod error;
+pub mod extensions;
 pub mod health;
 pub mod ids;
 pub mod panel_config;
@@ -31,6 +32,7 @@ use sqlx::PgPool;
 
 pub struct Services {
     pub api_keys: api_keys::ApiKeyService,
+    pub extensions: extensions::ExtensionService,
     pub blueprints: blueprints::BlueprintService,
     pub panel_config: panel_config::PanelConfigService,
     pub panel_settings: panel_settings::SettingsService,
@@ -79,6 +81,7 @@ impl Services {
                 access.clone(),
                 profile.clone(),
             ),
+            extensions: extensions::ExtensionService::new(context.clone()),
             blueprints: blueprints::BlueprintService::new(context.clone()),
             panel_config: panel_config::PanelConfigService::new(context.clone()),
             panel_settings: panel_settings::SettingsService::new(
