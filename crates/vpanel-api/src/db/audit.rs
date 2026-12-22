@@ -18,6 +18,9 @@ pub struct Profile {
     pub user_id: String,
     pub name: String,
     pub username: String,
+    pub email: String,
+    pub use_gravatar: bool,
+    pub profile_picture_url: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -75,7 +78,7 @@ pub async fn list_audit_events(
         )
         SELECT e.*,
             CASE WHEN a.id IS NOT NULL THEN jsonb_build_object(
-                'user_id', a.id::text, 'name', a.name, 'username', a.username
+                'user_id', a.id::text, 'name', a.name, 'username', a.username, 'use_gravatar', a.use_gravatar, 'email', a.email
             ) END AS actor,
             CASE WHEN t.id IS NOT NULL THEN jsonb_build_object(
                 'user_id', t.id::text, 'name', t.name, 'username', t.username

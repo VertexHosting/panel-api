@@ -6,6 +6,7 @@ use crate::{
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 
 #[derive(Serialize)]
@@ -46,7 +47,7 @@ impl AuditService {
         before: Option<i64>,
         limit: i64,
     ) -> Result<AuditPage, AccessError> {
-        let events = audit::list_audit_events(&self.pool, before, limit + 1).await?;
+        let mut events = audit::list_audit_events(&self.pool, before, limit + 1).await?;
         let more = events.len() as i64 > limit;
         let mut output = Vec::new();
         // The audit permission covers historical records. Live directory and
@@ -56,6 +57,19 @@ impl AuditService {
         let visible = |profile: &Profile| {
             may(Permission::UsersView) || viewer.as_ref() == Some(&profile.user_id)
         };
+
+        for rec in &mut events {
+            if let Some(actor) = &mut rec.actor
+                && actor.use_gravatar
+            {
+                let email = actor.email.trim().to_lowercase();
+                let hash = hex::encode(Sha256::digest(email.as_bytes()));
+
+                actor.profile_picture_url = Some(format!(
+                    "https://gravatar.com/avatar/{hash}?s=256&d=404&r=g"
+                ));
+            }
+        }
 
         for event in events.into_iter().take(limit as usize) {
             output.push(AuditRecord {
