@@ -18,8 +18,10 @@ pub struct Profile {
     pub user_id: String,
     pub name: String,
     pub username: String,
+    #[serde(skip_serializing)]
     pub email: String,
     pub use_gravatar: bool,
+    #[serde(skip_deserializing)]
     pub profile_picture_url: Option<String>,
 }
 
@@ -78,10 +80,12 @@ pub async fn list_audit_events(
         )
         SELECT e.*,
             CASE WHEN a.id IS NOT NULL THEN jsonb_build_object(
-                'user_id', a.id::text, 'name', a.name, 'username', a.username, 'use_gravatar', a.use_gravatar, 'email', a.email
+                'user_id', a.id::text, 'name', a.name, 'username', a.username,
+                'email', a.email, 'use_gravatar', a.use_gravatar
             ) END AS actor,
             CASE WHEN t.id IS NOT NULL THEN jsonb_build_object(
-                'user_id', t.id::text, 'name', t.name, 'username', t.username
+                'user_id', t.id::text, 'name', t.name, 'username', t.username,
+                'email', t.email, 'use_gravatar', t.use_gravatar
             ) END AS target_user,
             r.name AS role_name, k.name AS panel_key_name,
             i.name AS instance_name, n.label AS vnode_label
