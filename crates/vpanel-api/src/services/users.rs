@@ -189,9 +189,7 @@ impl UserService {
         let profile = input.name.is_some() || input.username.is_some();
         let permission = if input.email.is_some() {
             Permission::UsersChangeEmail
-        } else if profile {
-            Permission::UsersUpdateProfile
-        } else if input.use_gravatar.is_some() {
+        } else if profile || input.use_gravatar.is_some() {
             Permission::UsersUpdateProfile
         } else {
             return Err(AuthError::Validation("Provide at least one profile field"));
