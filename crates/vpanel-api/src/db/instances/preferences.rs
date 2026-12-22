@@ -33,6 +33,25 @@ pub async fn set_primary_application(
     Ok(())
 }
 
+pub async fn remove_primary_application(
+    tx: &mut Transaction<'_>,
+    id: i64,
+    app: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        r#"
+        DELETE FROM instance_primary_applications
+        WHERE instance_id = $1
+        AND application_id = $2
+        "#
+    )
+        .bind(id)
+        .bind(app)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 pub async fn list_allocation_names(pool: &PgPool, ids: &[i64]) -> Result<Names, sqlx::Error> {
     let rows = sqlx::query_as::<_, (i64, String, String)>(
         "SELECT instance_id, device_key, display_name

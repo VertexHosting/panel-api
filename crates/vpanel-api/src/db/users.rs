@@ -16,6 +16,9 @@ pub struct User {
     pub accepted_tos_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    pub use_gravatar: bool,
+    #[sqlx(skip)]
+    pub profile_picture_url: Option<String>,
 }
 
 pub struct NewUser<'a> {
@@ -49,6 +52,9 @@ pub struct Account {
     pub acc_disabled_at: Option<DateTime<Utc>>,
     pub needs_setup: bool,
     pub created_at: DateTime<Utc>,
+    pub use_gravatar: bool,
+    #[sqlx(skip)]
+    pub profile_picture_url: Option<String>,
 }
 
 pub async fn get_user_by_email(pool: &PgPool, email: &str) -> Result<Option<User>, sqlx::Error> {
@@ -102,13 +108,20 @@ pub async fn update_profile(
     id: i64,
     username: &str,
     name: &str,
+    use_gravatar: bool,
 ) -> Result<User, sqlx::Error> {
     sqlx::query_as(
-        "UPDATE users SET username = $2, name = $3, updated_at = NOW() WHERE id = $1 RETURNING *",
+        "UPDATE users
+        SET username = $2,
+            name = $3,
+            use_gravatar = $4,
+            updated_at = NOW()
+        WHERE id = $1 RETURNING *",
     )
     .bind(id)
     .bind(username)
     .bind(name)
+    .bind(use_gravatar)
     .fetch_one(&mut **transaction)
     .await
 }
@@ -231,7 +244,7 @@ pub async fn list_users(
     sqlx::query_as(
         r#"
         SELECT id::text, username, name, email, email_verified_at, acc_disabled_at,
-            password_hash IS NULL AS needs_setup, created_at
+            password_hash IS NULL AS needs_setup, created_at, use_gravatar
         FROM users
         WHERE deleted_at IS NULL AND ($1::bigint IS NULL OR users.id < $1)
           AND ($4::bigint IS NULL OR users.id = $4)

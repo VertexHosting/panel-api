@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct SetPrimaryApplicationInput {
+pub struct PrimaryApplicationInput {
     application_id: String,
 }
 
@@ -25,7 +25,8 @@ pub struct RenameAllocationInput {
 }
 
 pub enum InstancePreference {
-    Application(SetPrimaryApplicationInput),
+    SetApplication(PrimaryApplicationInput),
+    RemoveApplication(PrimaryApplicationInput),
     Allocation(RenameAllocationInput),
 }
 
@@ -42,7 +43,7 @@ impl InstancePreference {
         row: &instances::Instance,
     ) -> Result<(), ServiceError> {
         match self {
-            Self::Application(_) => {
+            Self::SetApplication(_) | Self::RemoveApplication(_) => {
                 scope.require_instance_permission(actor, row, Permission::InstancesAppsView)?;
                 scope.require_instance_permission(actor, row, Permission::InstancesAppsManage)
             }
@@ -95,7 +96,7 @@ impl InstanceService {
 
         // Resolve the live resource before taking the shared access lock.
         let device = match &setting {
-            InstancePreference::Application(input) => {
+            InstancePreference::SetApplication(input) => {
                 if !is_valid_remote_id(&input.application_id) {
                     return Err(ServiceError::Validation("Invalid application ID"));
                 }
@@ -104,6 +105,12 @@ impl InstanceService {
                     return Err(ServiceError::NotFound(
                         "Application not found on this instance",
                     ));
+                }
+                None
+            }
+            InstancePreference::RemoveApplication(input) => {
+                if !is_valid_remote_id(&input.application_id) {
+                    return Err(ServiceError::Validation("Invalid application ID"));
                 }
                 None
             }
@@ -140,8 +147,15 @@ impl InstanceService {
         setting.authorize(&current, scope, &row)?;
 
         let (action, details) = match setting {
-            InstancePreference::Application(input) => {
+            InstancePreference::SetApplication(input) => {
                 preferences::set_primary_application(&mut tx, id, &input.application_id).await?;
+                (
+                    "instance.primary_application_changed",
+                    json!({"application_id":input.application_id}),
+                )
+            }
+            InstancePreference::RemoveApplication(input) => {
+                preferences::remove_primary_application(&mut tx, id, &input.application_id).await?;
                 (
                     "instance.primary_application_changed",
                     json!({"application_id":input.application_id}),

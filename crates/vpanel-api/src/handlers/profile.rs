@@ -23,6 +23,8 @@ pub struct ProfileResponse {
     accepted_tos_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
+    use_gravatar: bool,
+    profile_picture_url: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -30,6 +32,7 @@ pub struct ProfileResponse {
 pub struct UpdateProfileRequest {
     username: Option<String>,
     name: Option<String>,
+    use_gravatar: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -64,6 +67,8 @@ impl From<User> for ProfileResponse {
             accepted_tos_at: user.accepted_tos_at,
             created_at: user.created_at,
             updated_at: user.updated_at,
+            use_gravatar: user.use_gravatar,
+            profile_picture_url: user.profile_picture_url,
         }
     }
 }
@@ -94,6 +99,10 @@ pub async fn update_profile(
         actor.require(Permission::ProfileUpdateName)?;
     }
 
+    if input.use_gravatar.is_some() {
+        actor.require(Permission::ProfileUpdateName)?; // TODO: Create new permission for toggling Gravatar
+    }
+
     state
         .services
         .rate_limits
@@ -113,6 +122,7 @@ pub async fn update_profile(
             UpdateProfileInput {
                 username: input.username,
                 name: input.name,
+                use_gravatar: input.use_gravatar,
             },
         )
         .await?;

@@ -62,7 +62,8 @@ fn shared_instance_routes(scope: InstanceScope) -> Router<AppState> {
         )
         .route(
             "/{id}/primary-application",
-            put(instances::set_primary_application),
+            put(instances::set_primary_application::<true>)
+                .delete(instances::set_primary_application::<false>),
         )
         .merge(menu_routes())
         .route(

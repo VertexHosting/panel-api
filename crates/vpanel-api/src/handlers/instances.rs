@@ -9,7 +9,7 @@ use crate::{
     services::instances::{
         Assignment, CreateInstanceInput, ImportInstanceInput, InstanceListFilter, InstancePage,
         InstanceRegistration, InstanceScope, InstanceSummary, PlacementProposal,
-        preferences::{InstancePreference, RenameAllocationInput, SetPrimaryApplicationInput},
+        preferences::{InstancePreference, RenameAllocationInput, PrimaryApplicationInput},
         sockets,
     },
     state::AppState,
@@ -91,17 +91,22 @@ pub async fn rename_instance(
     Ok(ApiResponse::ok(()))
 }
 
-pub async fn set_primary_application(
+pub async fn set_primary_application<const SET: bool>(
     State(state): State<AppState>,
     Member(actor): Member,
     Extension(scope): Extension<InstanceScope>,
     SnowflakePath(id): SnowflakePath,
-    Json(input): Json<SetPrimaryApplicationInput>,
+    Json(input): Json<PrimaryApplicationInput>,
 ) -> Result<ApiResponse<()>, ApiError> {
+    let setting = match SET {
+        true => InstancePreference::SetApplication(input),
+        false => InstancePreference::RemoveApplication(input),
+    };
+
     state
         .services
         .instances
-        .set_instance_preference(&actor, scope, id, InstancePreference::Application(input))
+        .set_instance_preference(&actor, scope, id, setting)
         .await?;
     Ok(ApiResponse::ok(()))
 }

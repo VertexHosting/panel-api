@@ -16,6 +16,7 @@ use crate::{
     },
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 
 #[derive(Serialize)]
@@ -41,6 +42,7 @@ pub struct UpdateUserInput {
     name: Option<String>,
     username: Option<String>,
     email: Option<String>,
+    use_gravatar: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -82,7 +84,18 @@ impl UserService {
         limit: i64,
         query: &str,
     ) -> Result<Vec<Account>, AuthError> {
-        Ok(users::list_users(&self.pool, before, limit, query, None).await?)
+        let mut users = users::list_users(&self.pool, before, limit, query, None).await?;
+
+        for u in users.iter_mut().filter(|u| u.use_gravatar) {
+            let email = u.email.trim().to_lowercase();
+            let hash = hex::encode(Sha256::digest(email.as_bytes()));
+
+            u.profile_picture_url = Some(
+                format!("https://gravatar.com/avatar/{hash}?s=256&d=404&r=g")
+            );
+        };
+
+        Ok(users)
     }
 
     pub async fn get_user(&self, actor: &Actor, id: i64) -> Result<UserDetails, AuthError> {
@@ -178,6 +191,8 @@ impl UserService {
             Permission::UsersChangeEmail
         } else if profile {
             Permission::UsersUpdateProfile
+        } else if input.use_gravatar.is_some() {
+            Permission::UsersUpdateProfile
         } else {
             return Err(AuthError::Validation("Provide at least one profile field"));
         };
@@ -192,7 +207,13 @@ impl UserService {
             let name = validation::name(input.name.as_deref().unwrap_or(&user.name))?;
             let username =
                 validation::username(input.username.as_deref().unwrap_or(&user.username))?;
-            users::update_profile(&mut tx, id, &username, &name).await?;
+            users::update_profile(
+                &mut tx,
+                id,
+                &username,
+                &name,
+                input.use_gravatar.unwrap_or(user.use_gravatar),
+            ).await?;
         }
 
         let email = input.email.as_deref().map(validation::email).transpose()?;

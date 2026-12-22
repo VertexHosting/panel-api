@@ -1,3 +1,4 @@
+use sha2::{Digest, Sha256};
 use crate::{
     db::{sessions, users, verification_tokens},
     security::passwords::PasswordService,
@@ -14,6 +15,7 @@ pub use users::User;
 pub struct UpdateProfileInput {
     pub username: Option<String>,
     pub name: Option<String>,
+    pub use_gravatar: Option<bool>,
 }
 
 #[derive(Clone)]
@@ -33,9 +35,19 @@ impl ProfileService {
     }
 
     pub async fn get_profile(&self, principal: &Principal) -> Result<User, AuthError> {
-        let user = users::get_user(&self.pool, principal.session()?.user_id)
+        let mut user = users::get_user(&self.pool, principal.session()?.user_id)
             .await?
             .ok_or(AuthError::Unauthorized)?;
+
+        if user.use_gravatar {
+            let email = user.email.trim().to_lowercase();
+            let hash = hex::encode(Sha256::digest(email.as_bytes()));
+
+            user.profile_picture_url = Some(
+                format!("https://gravatar.com/avatar/{hash}?s=256&d=404&r=g")
+            );
+        }
+
         user.ensure_account_available()?;
 
         Ok(user)
@@ -53,7 +65,7 @@ impl ProfileService {
             .transpose()?;
         let name = input.name.as_deref().map(validation::name).transpose()?;
 
-        if username.is_none() && name.is_none() {
+        if username.is_none() && name.is_none() && input.use_gravatar.is_none() {
             return Err(AuthError::Validation(
                 "Provide a username or name to update",
             ));
@@ -70,6 +82,7 @@ impl ProfileService {
             current.id,
             username.as_deref().unwrap_or(&current.username),
             name.as_deref().unwrap_or(&current.name),
+            input.use_gravatar.unwrap_or(current.use_gravatar),
         )
         .await?;
 
