@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 pub type Aliases = BTreeMap<String, String>;
 
-pub async fn list(pool: &PgPool, node: i64) -> Result<Aliases, sqlx::Error> {
+pub async fn list_allocation_aliases(pool: &PgPool, node: i64) -> Result<Aliases, sqlx::Error> {
     let rows = sqlx::query_as::<_, (String, String)>(
         "SELECT host(listen_address), public_address
          FROM vnode_allocation_aliases WHERE vnode_id = $1",
@@ -16,7 +16,7 @@ pub async fn list(pool: &PgPool, node: i64) -> Result<Aliases, sqlx::Error> {
     Ok(rows.into_iter().collect())
 }
 
-pub async fn set(
+pub async fn set_allocation_alias(
     tx: &mut Transaction<'_>,
     node: i64,
     listen: &str,

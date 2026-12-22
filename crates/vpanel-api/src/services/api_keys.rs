@@ -1,24 +1,50 @@
 use super::{access::AccessService, ids::IdService, profile::ProfileService};
 use crate::{
     db::{
-        audit,
-        auth::{
-            api_keys::{self, ApiKey, NewKey},
-            panel_api_keys, users,
-        },
-        roles,
+        api_keys::{self, ApiKey, NewKey},
+        audit, panel_api_keys, roles, users,
     },
     permissions::{Bitfield, Permission, catalog, workspaces},
     security::tokens::Token,
     services::{
         access::{self, Actor},
-        auth::{Error, ensure_available, validation},
+        auth::{AuthError, validation},
         sessions::Principal,
     },
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgPool;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ApiKeyScope {
+    Personal,
+    Panel,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateApiKeyInput {
+    name: String,
+    current_password: String,
+    expires_in_days: Option<i32>,
+    #[serde(default)]
+    permissions: Bitfield,
+    #[serde(default)]
+    instance_permissions: Bitfield,
+}
+
+#[derive(Serialize)]
+pub struct ApiKeyList {
+    keys: Vec<ApiKey>,
+    catalog: Vec<catalog::PermissionResponse>,
+}
+
+#[derive(Serialize)]
+pub struct IssuedApiKey {
+    key: ApiKey,
+    token: String,
+}
 
 pub struct ApiKeyService {
     pool: PgPool,
@@ -27,14 +53,8 @@ pub struct ApiKeyService {
     profile: ProfileService,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Scope {
-    Personal,
-    Panel,
-}
-
-impl Scope {
-    fn check(self, actor: &Actor, action: Option<Permission>) -> Result<(), Error> {
+impl ApiKeyScope {
+    fn check(self, actor: &Actor, action: Option<Permission>) -> Result<(), AuthError> {
         actor.principal.session()?;
         if self == Self::Panel {
             actor.require(Permission::AdminAccess)?;
@@ -54,97 +74,6 @@ impl Scope {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Create {
-    name: String,
-    current_password: String,
-    expires_in_days: Option<i32>,
-    #[serde(default)]
-    permissions: Bitfield,
-    #[serde(default)]
-    instance_permissions: Bitfield,
-}
-
-#[derive(Serialize)]
-pub struct Keys {
-    keys: Vec<ApiKey>,
-    catalog: Vec<catalog::Output>,
-}
-
-#[derive(Serialize)]
-pub struct Issued {
-    key: ApiKey,
-    token: String,
-}
-
-// Only expose permissions for the routes available to keys. In particular
-// never delegate Administrator, key creation, role or account management.
-fn supported(scope: Scope) -> impl Iterator<Item = &'static catalog::Definition> {
-    catalog::ALL.iter().filter(move |d| {
-        d.available
-            && !(scope == Scope::Panel && matches!(d.permission, Permission::ProfileView))
-            && (matches!(
-                d.permission,
-                Permission::ProfileView
-                    | Permission::PermissionsViewCatalog
-                    | Permission::AdminAccess
-                    | Permission::UsersView
-                    | Permission::UsersCreate
-                    | Permission::AuditLogView
-            ) || ["locations.", "vnodes.", "instances.", "blueprints."]
-                .iter()
-                .any(|prefix| d.name.starts_with(prefix)))
-    })
-}
-
-fn allowed_mask(scope: Scope) -> Bitfield {
-    let mut allowed = Bitfield::default();
-    for def in supported(scope) {
-        allowed.include(&Bitfield::flag(def.permission));
-    }
-    allowed
-}
-
-pub(super) fn valid_panel_mask(mask: &Bitfield) -> bool {
-    mask.contains(Permission::AdminAccess) && allowed_mask(Scope::Panel).contains_all(mask)
-}
-
-fn validate_scopes(
-    scope: Scope,
-    actor: &Actor,
-    panel: &Bitfield,
-    guest: &Bitfield,
-) -> Result<(), Error> {
-    let empty = Bitfield::default();
-    if guest == &empty && (panel == &empty || panel == &Bitfield::flag(Permission::AdminAccess)) {
-        return Err(Error::Validation("Choose at least one action for the key"));
-    }
-    if scope == Scope::Panel && (guest != &empty || !panel.contains(Permission::AdminAccess)) {
-        return Err(Error::Validation(
-            "Panel keys require admin access and only support panel-wide permissions",
-        ));
-    }
-    let allowed = allowed_mask(scope);
-    if !allowed.contains_all(panel) || !allowed.contains_all(guest) {
-        return Err(Error::Validation("Unsupported API key permission"));
-    }
-    let mut personal = Bitfield::flag(Permission::ProfileView);
-    personal.include(&Bitfield::flag(Permission::PermissionsViewCatalog));
-    if !personal.contains_all(panel) && !panel.contains(Permission::AdminAccess) {
-        return Err(Error::Validation(
-            "Include admin access for panel-wide permissions",
-        ));
-    }
-    actor.ensure_grantable(panel)?;
-    if scope == Scope::Panel && panel.contains(Permission::UsersCreate) {
-        actor.ensure_can_create_user()?;
-    }
-    actor.ensure_instance_grantable(guest)?;
-    workspaces::validate(guest)?;
-    Ok(())
-}
-
 impl ApiKeyService {
     pub fn new(
         pool: PgPool,
@@ -160,52 +89,62 @@ impl ApiKeyService {
         }
     }
 
-    pub async fn list(&self, actor: &Actor, scope: Scope) -> Result<Keys, Error> {
+    pub async fn list_api_keys(
+        &self,
+        actor: &Actor,
+        scope: ApiKeyScope,
+    ) -> Result<ApiKeyList, AuthError> {
         scope.check(actor, None)?;
         let keys = match scope {
-            Scope::Personal => {
-                api_keys::list(&self.pool, actor.principal.session()?.user_id).await?
+            ApiKeyScope::Personal => {
+                api_keys::list_api_keys(&self.pool, actor.principal.session()?.user_id).await?
             }
-            Scope::Panel => panel_api_keys::list(&self.pool).await?,
+            ApiKeyScope::Panel => panel_api_keys::list_panel_api_keys(&self.pool).await?,
         };
         // Keep old grants readable for revocation after a role change without
         // exposing the whole permission catalog through the account page.
         let mut visible = Bitfield::default();
         if actor.access.effective.contains(scope.create_permission()) {
             visible.include(&actor.access.effective);
-            if scope == Scope::Personal {
+            if scope == ApiKeyScope::Personal {
                 visible.include(&actor.access.effective_instances);
             }
         }
         for key in &keys {
             for value in [&key.permissions, &key.instance_permissions] {
-                visible.include(&value.parse().map_err(access::Error::StoredPermissions)?);
+                visible.include(
+                    &value
+                        .parse()
+                        .map_err(access::AccessError::StoredPermissions)?,
+                );
             }
         }
         let catalog = supported(scope)
             .filter(|item| visible.contains(item.permission))
-            .map(catalog::Definition::output)
+            .map(catalog::Definition::to_response)
             .collect();
-        Ok(Keys { keys, catalog })
+        Ok(ApiKeyList { keys, catalog })
     }
 
-    pub async fn create(
+    pub async fn create_api_key(
         &self,
         actor: &Actor,
-        scope: Scope,
-        input: Create,
-    ) -> Result<Issued, Error> {
+        scope: ApiKeyScope,
+        input: CreateApiKeyInput,
+    ) -> Result<IssuedApiKey, AuthError> {
         scope.check(actor, Some(scope.create_permission()))?;
         let principal = &actor.principal;
         let name = input.name.trim();
         if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
-            return Err(Error::Validation(
+            return Err(AuthError::Validation(
                 "Enter a key name between 1 and 64 characters",
             ));
         }
         let days = input.expires_in_days.unwrap_or(90);
         if !(1..=365).contains(&days) {
-            return Err(Error::Validation("Choose an expiry between 1 and 365 days"));
+            return Err(AuthError::Validation(
+                "Choose an expiry between 1 and 365 days",
+            ));
         }
         validation::existing_password(&input.current_password)?;
         let verified = self
@@ -213,19 +152,19 @@ impl ApiKeyService {
             .verify_password(principal, input.current_password)
             .await
             .map_err(|error| match error {
-                Error::InvalidCredentials => Error::Validation("Incorrect password"),
+                AuthError::InvalidCredentials => AuthError::Validation("Incorrect password"),
                 other => other,
             })?;
         let mut tx = self.pool.begin().await?;
-        roles::access::lock(&mut tx).await?;
-        let user = users::lock(&mut tx, principal.session()?.user_id)
+        roles::access::lock_access(&mut tx).await?;
+        let user = users::lock_user(&mut tx, principal.session()?.user_id)
             .await?
-            .ok_or(Error::Unauthorized)?;
-        ensure_available(&user)?;
+            .ok_or(AuthError::Unauthorized)?;
+        user.ensure_account_available()?;
         if user.password_hash != verified {
-            return Err(Error::Unauthorized);
+            return Err(AuthError::Unauthorized);
         }
-        let actor = self.access.actor_in(&mut tx, principal).await?;
+        let actor = self.access.reload_actor(&mut tx, principal).await?;
         scope.check(&actor, Some(scope.create_permission()))?;
         validate_scopes(
             scope,
@@ -235,8 +174,8 @@ impl ApiKeyService {
         )?;
 
         let token = match scope {
-            Scope::Personal => Token::api_key()?,
-            Scope::Panel => Token::panel_api_key()?,
+            ApiKeyScope::Personal => Token::api_key()?,
+            ApiKeyScope::Panel => Token::panel_api_key()?,
         };
         let new_key = NewKey {
             id: self.ids.next()?,
@@ -249,22 +188,22 @@ impl ApiKeyService {
             days,
         };
         let key = match scope {
-            Scope::Personal => api_keys::create(&mut tx, new_key).await?,
-            Scope::Panel => panel_api_keys::create(&mut tx, new_key).await?,
+            ApiKeyScope::Personal => api_keys::create_api_key(&mut tx, new_key).await?,
+            ApiKeyScope::Panel => panel_api_keys::create_panel_api_key(&mut tx, new_key).await?,
         }
-        .ok_or(Error::Validation(
+        .ok_or(AuthError::Validation(
             "Key limit reached. Revoke an existing key first.",
         ))?;
-        audit::record(
+        audit::record_audit_event(
             &mut tx,
             audit::Event {
                 id: self.ids.next()?,
                 actor_id: Some(user.id),
-                target_user_id: (scope == Scope::Personal).then_some(user.id),
+                target_user_id: (scope == ApiKeyScope::Personal).then_some(user.id),
                 role_id: None,
                 action: match scope {
-                    Scope::Panel => "panel_api_key.created",
-                    Scope::Personal => "api_key.created",
+                    ApiKeyScope::Panel => "panel_api_key.created",
+                    ApiKeyScope::Personal => "api_key.created",
                 },
                 metadata: json!({
                     "key_id": key.id,
@@ -276,38 +215,43 @@ impl ApiKeyService {
         )
         .await?;
         tx.commit().await?;
-        Ok(Issued {
+        Ok(IssuedApiKey {
             key,
             token: token.raw,
         })
     }
 
-    pub async fn revoke(&self, principal: &Principal, scope: Scope, id: i64) -> Result<(), Error> {
+    pub async fn revoke_api_key(
+        &self,
+        principal: &Principal,
+        scope: ApiKeyScope,
+        id: i64,
+    ) -> Result<(), AuthError> {
         let mut tx = self.pool.begin().await?;
-        roles::access::lock(&mut tx).await?;
-        let actor = self.access.actor_in(&mut tx, principal).await?;
+        roles::access::lock_access(&mut tx).await?;
+        let actor = self.access.reload_actor(&mut tx, principal).await?;
         scope.check(
             &actor,
-            (scope == Scope::Panel).then_some(Permission::PanelApiKeysRevoke),
+            (scope == ApiKeyScope::Panel).then_some(Permission::PanelApiKeysRevoke),
         )?;
         let user_id = principal.session()?.user_id;
         let revoked = match scope {
-            Scope::Personal => api_keys::revoke(&mut tx, user_id, id).await?,
-            Scope::Panel => panel_api_keys::revoke(&mut tx, id).await?,
+            ApiKeyScope::Personal => api_keys::revoke_api_key(&mut tx, user_id, id).await?,
+            ApiKeyScope::Panel => panel_api_keys::revoke_panel_api_key(&mut tx, id).await?,
         };
         if !revoked {
-            return Err(access::Error::NotFound("API key not found").into());
+            return Err(access::AccessError::NotFound("API key not found").into());
         }
-        audit::record(
+        audit::record_audit_event(
             &mut tx,
             audit::Event {
                 id: self.ids.next()?,
                 actor_id: Some(user_id),
-                target_user_id: (scope == Scope::Personal).then_some(user_id),
+                target_user_id: (scope == ApiKeyScope::Personal).then_some(user_id),
                 role_id: None,
                 action: match scope {
-                    Scope::Panel => "panel_api_key.revoked",
-                    Scope::Personal => "api_key.revoked",
+                    ApiKeyScope::Panel => "panel_api_key.revoked",
+                    ApiKeyScope::Personal => "api_key.revoked",
                 },
                 metadata: json!({"key_id": id.to_string()}),
             },
@@ -316,4 +260,74 @@ impl ApiKeyService {
         tx.commit().await?;
         Ok(())
     }
+}
+
+pub(super) fn valid_panel_mask(mask: &Bitfield) -> bool {
+    mask.contains(Permission::AdminAccess) && allowed_mask(ApiKeyScope::Panel).contains_all(mask)
+}
+
+// Only expose permissions for the routes available to keys. In particular
+// never delegate Administrator, key creation, role or account management.
+fn supported(scope: ApiKeyScope) -> impl Iterator<Item = &'static catalog::Definition> {
+    catalog::ALL.iter().filter(move |d| {
+        d.available
+            && !(scope == ApiKeyScope::Panel && matches!(d.permission, Permission::ProfileView))
+            && (matches!(
+                d.permission,
+                Permission::ProfileView
+                    | Permission::PermissionsViewCatalog
+                    | Permission::AdminAccess
+                    | Permission::UsersView
+                    | Permission::UsersCreate
+                    | Permission::AuditLogView
+            ) || ["locations.", "vnodes.", "instances.", "blueprints."]
+                .iter()
+                .any(|prefix| d.name.starts_with(prefix)))
+    })
+}
+
+fn allowed_mask(scope: ApiKeyScope) -> Bitfield {
+    let mut allowed = Bitfield::default();
+    for def in supported(scope) {
+        allowed.include(&Bitfield::flag(def.permission));
+    }
+    allowed
+}
+
+fn validate_scopes(
+    scope: ApiKeyScope,
+    actor: &Actor,
+    panel: &Bitfield,
+    guest: &Bitfield,
+) -> Result<(), AuthError> {
+    let empty = Bitfield::default();
+    if guest == &empty && (panel == &empty || panel == &Bitfield::flag(Permission::AdminAccess)) {
+        return Err(AuthError::Validation(
+            "Choose at least one action for the key",
+        ));
+    }
+    if scope == ApiKeyScope::Panel && (guest != &empty || !panel.contains(Permission::AdminAccess))
+    {
+        return Err(AuthError::Validation(
+            "Panel keys require admin access and only support panel-wide permissions",
+        ));
+    }
+    let allowed = allowed_mask(scope);
+    if !allowed.contains_all(panel) || !allowed.contains_all(guest) {
+        return Err(AuthError::Validation("Unsupported API key permission"));
+    }
+    let mut personal = Bitfield::flag(Permission::ProfileView);
+    personal.include(&Bitfield::flag(Permission::PermissionsViewCatalog));
+    if !personal.contains_all(panel) && !panel.contains(Permission::AdminAccess) {
+        return Err(AuthError::Validation(
+            "Include admin access for panel-wide permissions",
+        ));
+    }
+    actor.ensure_grantable(panel)?;
+    if scope == ApiKeyScope::Panel && panel.contains(Permission::UsersCreate) {
+        actor.ensure_can_create_user()?;
+    }
+    actor.ensure_instance_grantable(guest)?;
+    workspaces::validate(guest)?;
+    Ok(())
 }

@@ -6,6 +6,13 @@ use axum::{
 
 pub struct SnowflakePath(pub i64);
 
+pub struct MemberRolePath {
+    pub user_id: i64,
+    pub role_id: i64,
+}
+
+pub struct NetworkPath(pub i64, pub String);
+
 impl<S: Send + Sync> FromRequestParts<S> for SnowflakePath {
     type Rejection = ApiError;
 
@@ -20,11 +27,6 @@ impl<S: Send + Sync> FromRequestParts<S> for SnowflakePath {
 
         Ok(Self(value))
     }
-}
-
-pub struct MemberRolePath {
-    pub user_id: i64,
-    pub role_id: i64,
 }
 
 impl<S: Send + Sync> FromRequestParts<S> for MemberRolePath {
@@ -43,8 +45,6 @@ impl<S: Send + Sync> FromRequestParts<S> for MemberRolePath {
         Ok(Self { user_id, role_id })
     }
 }
-
-pub struct NetworkPath(pub i64, pub String);
 
 impl<S: Send + Sync> FromRequestParts<S> for NetworkPath {
     type Rejection = ApiError;

@@ -1,4 +1,4 @@
-use super::{Email, Error, smtp};
+use super::{Email, MailError, smtp};
 use crate::{
     config::mail::{Delivery, MailConfig, RESEND_ENDPOINT},
     services::{encryption::EncryptionService, panel_settings},
@@ -11,7 +11,7 @@ use std::time::Duration;
 pub(super) const MAX_ATTEMPTS: u32 = 3;
 
 #[derive(Serialize)]
-struct Request<'a> {
+struct ResendRequest<'a> {
     from: &'a str,
     to: [&'a str; 1],
     subject: &'a str,
@@ -19,7 +19,7 @@ struct Request<'a> {
 }
 
 #[derive(Deserialize)]
-struct SentEmail {
+struct ResendResponse {
     id: String,
 }
 
@@ -30,7 +30,7 @@ pub(super) struct Transport {
 }
 
 impl Transport {
-    pub(super) fn new(pool: PgPool, encryption: EncryptionService) -> Result<Self, Error> {
+    pub(super) fn new(pool: PgPool, encryption: EncryptionService) -> Result<Self, MailError> {
         let client = Client::builder()
             .timeout(Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())
@@ -41,18 +41,6 @@ impl Transport {
             pool,
             encryption,
         })
-    }
-
-    async fn settings(&self) -> crate::error::Result<MailConfig> {
-        for attempt in 1..MAX_ATTEMPTS {
-            match panel_settings::delivery(&self.pool, &self.encryption).await {
-                Err(crate::error::Error::Database(_)) => {
-                    tokio::time::sleep(Duration::from_secs(u64::from(attempt))).await;
-                }
-                result => return result,
-            }
-        }
-        panel_settings::delivery(&self.pool, &self.encryption).await
     }
 
     pub(super) async fn deliver(&self, email: Email) {
@@ -66,10 +54,7 @@ impl Transport {
             return;
         };
         link.set_fragment(Some(&format!("token={}", email.token.as_str())));
-        let body = format!(
-            "{}\n\n{link}\n\nIf you didn't request this, you can ignore this email.",
-            email.description
-        );
+        let body = format!("{}\n\n{link}", email.body);
         let api_key = match config.delivery {
             Delivery::Disabled => return,
             Delivery::Resend(key) => key,
@@ -97,7 +82,7 @@ impl Transport {
         } else {
             format!("{} <{}>", config.sender_name, config.sender_address)
         };
-        let request = Request {
+        let request = ResendRequest {
             from: &sender,
             to: [&email.recipient],
             subject: &email.subject,
@@ -122,12 +107,24 @@ impl Transport {
         }
     }
 
+    async fn settings(&self) -> crate::error::Result<MailConfig> {
+        for attempt in 1..MAX_ATTEMPTS {
+            match panel_settings::load_mail_config(&self.pool, &self.encryption).await {
+                Err(crate::error::AppError::Database(_)) => {
+                    tokio::time::sleep(Duration::from_secs(u64::from(attempt))).await;
+                }
+                result => return result,
+            }
+        }
+        panel_settings::load_mail_config(&self.pool, &self.encryption).await
+    }
+
     async fn send(
         &self,
-        request: &Request<'_>,
+        request: &ResendRequest<'_>,
         api_key: &str,
         verification_id: i64,
-    ) -> Result<String, Error> {
+    ) -> Result<String, MailError> {
         // Reuse the key on retries, including ambiguous network failures.
         let response = self
             .client
@@ -139,17 +136,17 @@ impl Transport {
             .await?;
 
         if !response.status().is_success() {
-            return Err(Error::Rejected(response.status()));
+            return Err(MailError::Rejected(response.status()));
         }
 
-        Ok(response.json::<SentEmail>().await?.id)
+        Ok(response.json::<ResendResponse>().await?.id)
     }
 }
 
-fn retryable(error: &Error) -> bool {
+fn retryable(error: &MailError) -> bool {
     match error {
-        Error::Request(_) => true,
-        Error::Rejected(status) => {
+        MailError::Request(_) => true,
+        MailError::Rejected(status) => {
             status.is_server_error() || *status == StatusCode::TOO_MANY_REQUESTS
         }
         _ => false,

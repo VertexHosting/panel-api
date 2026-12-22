@@ -1,39 +1,40 @@
 use super::{VNode, VNodeService, token_context};
 use crate::{
-    db::vnodes::{credentials, mutations},
+    db::vnodes::{self, credentials},
     permissions::Permission,
     security::secret::SecretString,
     services::{
-        context::{Change, Error, validation},
+        context::{AuditEvent, ServiceError, validation},
         sessions::Principal,
     },
 };
 use serde_json::json;
 
 impl VNodeService {
-    pub async fn rotate_credentials(
+    pub async fn rotate_vnode_credentials(
         &self,
         principal: &Principal,
         id: i64,
         token: SecretString,
-    ) -> Result<VNode, Error> {
+    ) -> Result<VNode, ServiceError> {
         validation::token(&token)?;
         let (mut transaction, _) = self
             .context
-            .begin(principal, Permission::VNodesRotateCredentials)
+            .access
+            .begin_admin_transaction(principal, Permission::VNodesRotateCredentials)
             .await?;
-        let current = self.node_in(&mut transaction, id).await?;
+        let current = self.lock_vnode(&mut transaction, id).await?;
 
         let encrypted = self.encryption.encrypt(
             &token_context(id, &current.endpoint),
             token.expose().as_bytes(),
         )?;
-        let node = mutations::credentials(&mut transaction, id, &encrypted).await?;
+        let node = vnodes::update_vnode_credentials(&mut transaction, id, &encrypted).await?;
 
         self.context
-            .record(
+            .record_audit_event(
                 &mut transaction,
-                Change {
+                AuditEvent {
                     actor: *principal,
                     resource: "vnode",
                     resource_id: id,
@@ -48,26 +49,31 @@ impl VNodeService {
         Ok(node)
     }
 
-    pub async fn rewrap_credentials(&self, principal: &Principal, id: i64) -> Result<VNode, Error> {
+    pub async fn rewrap_vnode_credentials(
+        &self,
+        principal: &Principal,
+        id: i64,
+    ) -> Result<VNode, ServiceError> {
         let (mut transaction, _) = self
             .context
-            .begin(principal, Permission::VNodesRotateCredentials)
+            .access
+            .begin_admin_transaction(principal, Permission::VNodesRotateCredentials)
             .await?;
-        let current = credentials::lock(&mut transaction, id)
+        let current = credentials::lock_vnode_credentials(&mut transaction, id)
             .await?
-            .ok_or(Error::NotFound("vNode not found"))?;
+            .ok_or(ServiceError::NotFound("vNode not found"))?;
 
         let context = token_context(id, &current.endpoint);
         let plaintext = self
             .encryption
             .decrypt(&context, &current.api_token_encrypted)?;
         let encrypted = self.encryption.encrypt(&context, &plaintext)?;
-        let node = mutations::credentials(&mut transaction, id, &encrypted).await?;
+        let node = vnodes::update_vnode_credentials(&mut transaction, id, &encrypted).await?;
 
         self.context
-            .record(
+            .record_audit_event(
                 &mut transaction,
-                Change {
+                AuditEvent {
                     actor: *principal,
                     resource: "vnode",
                     resource_id: id,
@@ -83,12 +89,12 @@ impl VNodeService {
     }
 
     /// Check every stored credential before serving; missing/wrong keys fail startup.
-    pub async fn verify_credentials(&self) -> Result<usize, Error> {
+    pub async fn verify_credentials(&self) -> Result<usize, ServiceError> {
         let mut after = None;
         let mut count = 0;
 
         loop {
-            let records = credentials::batch(self.context.pool(), after).await?;
+            let records = credentials::list_vnode_credentials(self.context.pool(), after).await?;
 
             if records.is_empty() {
                 return Ok(count);
@@ -99,7 +105,7 @@ impl VNodeService {
                 let plaintext = self
                     .encryption
                     .decrypt(&context, &record.api_token_encrypted)
-                    .map_err(|source| Error::StoredCredentials {
+                    .map_err(|source| ServiceError::StoredCredentials {
                         node_id: record.id,
                         source,
                     })?;
@@ -108,7 +114,7 @@ impl VNodeService {
                     || plaintext.len() > 4096
                     || !plaintext.iter().all(|byte| (0x21..=0x7e).contains(byte))
                 {
-                    return Err(Error::InvalidStoredToken(record.id));
+                    return Err(ServiceError::InvalidStoredToken(record.id));
                 }
 
                 after = Some(record.id);

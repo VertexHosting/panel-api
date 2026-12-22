@@ -3,7 +3,7 @@ use super::{
     metrics::{Bridge, GuestSample, HostSample, Pools},
     transport::Failure,
 };
-use crate::{db::vnodes::credentials, services::context::Error};
+use crate::{db::vnodes::credentials, services::context::ServiceError};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -18,11 +18,13 @@ use tokio::{
 };
 
 const HISTORY: usize = 120;
+
 const REFRESH: Duration = Duration::from_secs(30);
+
 const REUSE: Duration = Duration::from_secs(4);
 
 #[derive(Clone, Serialize)]
-pub struct Health {
+pub struct VNodeHealth {
     checked_at: DateTime<Utc>,
     status: &'static str,
     ping_ms: Option<u64>,
@@ -30,12 +32,13 @@ pub struct Health {
     ping_error: Option<Failure>,
     api_error: Option<Failure>,
     sampled_at_ms: Option<u64>,
-    inventory_available: bool,
+    #[serde(rename = "inventory_available")]
+    instance_metrics_available: bool,
     storage_available: bool,
 }
 
 #[derive(Clone, Serialize)]
-struct Reading {
+struct LoadReading {
     checked_at: DateTime<Utc>,
     sampled_at_ms: Option<u64>,
     status: &'static str,
@@ -49,52 +52,44 @@ struct Reading {
 }
 
 #[derive(Serialize)]
-pub struct Report {
-    pub health: Health,
+pub struct VNodeReport {
+    pub health: VNodeHealth,
     load_offset: i16,
     placement_score: Option<u8>,
     sample: Option<HostSample>,
-    history: VecDeque<Reading>,
+    history: VecDeque<LoadReading>,
 }
 
 #[derive(Clone)]
 pub struct NodeSummary {
-    pub health: Health,
+    pub health: VNodeHealth,
     pub load_score: Option<u8>,
-}
-
-// Offset only affects placement. A missing reading must stay unavailable.
-pub fn placement_score(load: Option<u8>, offset: i16, paused: bool) -> Option<u8> {
-    if paused {
-        return None;
-    }
-    Some((i16::from(load?) + offset).clamp(0, 100) as u8)
 }
 
 struct Snapshot {
     fetched: Instant,
-    health: Health,
+    health: VNodeHealth,
     sample: Option<HostSample>,
+}
+
+#[derive(Default)]
+struct MonitorEntry {
+    revision: [u8; 32],
+    latest: Option<Snapshot>,
+    history: VecDeque<LoadReading>,
+}
+
+#[derive(Clone)]
+pub(super) struct Monitor {
+    nodes: Arc<Mutex<HashMap<i64, Arc<Mutex<MonitorEntry>>>>>,
+    summaries: Arc<Mutex<HashMap<i64, NodeSummary>>>,
+    pub(super) slots: Arc<Semaphore>,
 }
 
 impl Snapshot {
     fn load_score(&self) -> Option<u8> {
         Some(self.sample.as_ref()?.host.load.as_ref()?.score)
     }
-}
-
-#[derive(Default)]
-struct Entry {
-    revision: [u8; 32],
-    latest: Option<Snapshot>,
-    history: VecDeque<Reading>,
-}
-
-#[derive(Clone)]
-pub(super) struct Monitor {
-    nodes: Arc<Mutex<HashMap<i64, Arc<Mutex<Entry>>>>>,
-    summaries: Arc<Mutex<HashMap<i64, NodeSummary>>>,
-    pub(super) slots: Arc<Semaphore>,
 }
 
 impl Monitor {
@@ -120,12 +115,142 @@ impl VNodeService {
         }
     }
 
-    async fn sweep(&self) -> Result<(), Error> {
+    pub async fn last_summary(&self, id: i64, updated_at: DateTime<Utc>) -> Option<NodeSummary> {
+        let mut summary = self.monitor.summaries.lock().await.get(&id)?.clone();
+        let health = &mut summary.health;
+        if health.checked_at < updated_at {
+            return None;
+        }
+        let now = Utc::now();
+        if (now - health.checked_at).num_seconds() > 90
+            || health
+                .sampled_at_ms
+                .is_some_and(|ms| ms.abs_diff(now.timestamp_millis() as u64) > 90_000)
+        {
+            health.status = "stale";
+            summary.load_score = None;
+        }
+        Some(summary)
+    }
+
+    pub async fn get_vnode_report(&self, id: i64) -> Result<VNodeReport, ServiceError> {
+        self.observe(id, |latest, history, target| VNodeReport {
+            health: latest.health.clone(),
+            load_offset: target.load_offset,
+            placement_score: placement_score(
+                latest.load_score(),
+                target.load_offset,
+                target.placement_paused,
+            ),
+            sample: latest.sample.clone(),
+            history: history.clone(),
+        })
+        .await
+    }
+
+    pub async fn get_vnode_health(&self, id: i64) -> Result<VNodeHealth, ServiceError> {
+        self.observe(id, |latest, _, _| latest.health.clone()).await
+    }
+
+    pub(in crate::services) async fn placement_sample(
+        &self,
+        id: i64,
+        previous: Option<&str>,
+    ) -> Result<Option<HostSample>, ServiceError> {
+        let Some(remote) = previous else {
+            return self
+                .observe(id, |latest, _, target| {
+                    if target.placement_paused || latest.health.status != "online" {
+                        return None;
+                    }
+                    latest.sample.clone()
+                })
+                .await;
+        };
+
+        // During creation the guest can appear before its named ports are
+        // assigned. Wait for both, then read capacity newer than the guest.
+        if !crate::services::instances::is_valid_remote_id(remote) {
+            return Ok(None);
+        }
+        let _permit = self
+            .monitor
+            .slots
+            .try_acquire()
+            .map_err(|_| ServiceError::Busy)?;
+        let row = self.credentials(id).await?;
+        let connection = self.connect(&row).await?;
+        let stats = format!("/instances/{remote}/stats");
+        let networking = format!("/instances/{remote}/networking");
+        let (guest, network) = tokio::try_join!(
+            connection.get::<serde_json::Value>(&stats),
+            connection.get::<serde_json::Value>(&networking),
+        )?;
+        let Some(minimum) = guest["sampled_at_ms"].as_u64() else {
+            return Ok(None);
+        };
+        if guest["id"] != remote
+            || !guest["instance"]["status"].is_string()
+            || network["creation"] != "applied"
+        {
+            return Ok(None);
+        }
+        let fresh = self.probe(&row).await?;
+        Ok(fresh
+            .sample
+            .filter(|sample| fresh.health.status == "online" && sample.sampled_at_ms >= minimum))
+    }
+
+    pub async fn get_instance_stats(
+        &self,
+        id: i64,
+        include_registrations: bool,
+    ) -> Result<GuestSample, ServiceError> {
+        let _permit = self
+            .monitor
+            .slots
+            .try_acquire()
+            .map_err(|_| ServiceError::Busy)?;
+        let connection = self.connect(&self.credentials(id).await?).await?;
+        let mut sample: GuestSample = connection.get("/instances/stats").await?;
+        if include_registrations {
+            sample.registrations =
+                crate::db::instances::list_vnode_instance_ids(self.context.pool(), id)
+                    .await?
+                    .into_iter()
+                    .collect();
+        }
+        Ok(sample)
+    }
+
+    pub async fn get_network_capacity(&self, id: i64) -> Result<Pools, ServiceError> {
+        let _permit = self
+            .monitor
+            .slots
+            .try_acquire()
+            .map_err(|_| ServiceError::Busy)?;
+        let connection = self.connect(&self.credentials(id).await?).await?;
+        let mut pools: Pools = connection.get("/networking/capacity").await?;
+        self.apply_pool_aliases(id, &mut pools.port_pools).await?;
+        Ok(pools)
+    }
+
+    pub async fn list_networks(&self, id: i64) -> Result<Vec<Bridge>, ServiceError> {
+        let _permit = self
+            .monitor
+            .slots
+            .try_acquire()
+            .map_err(|_| ServiceError::Busy)?;
+        let connection = self.connect(&self.credentials(id).await?).await?;
+        Ok(connection.get("/networks").await?)
+    }
+
+    async fn sweep(&self) -> Result<(), ServiceError> {
         let mut active = HashSet::new();
         let mut after = None;
         let mut jobs = JoinSet::new();
         loop {
-            let rows = credentials::ids(self.context.pool(), after).await?;
+            let rows = credentials::list_vnode_ids(self.context.pool(), after).await?;
             if rows.is_empty() {
                 break;
             }
@@ -158,48 +283,11 @@ impl VNodeService {
         Ok(())
     }
 
-    pub async fn last_summary(&self, id: i64, updated_at: DateTime<Utc>) -> Option<NodeSummary> {
-        let mut summary = self.monitor.summaries.lock().await.get(&id)?.clone();
-        let health = &mut summary.health;
-        if health.checked_at < updated_at {
-            return None;
-        }
-        let now = Utc::now();
-        if (now - health.checked_at).num_seconds() > 90
-            || health
-                .sampled_at_ms
-                .is_some_and(|ms| ms.abs_diff(now.timestamp_millis() as u64) > 90_000)
-        {
-            health.status = "stale";
-            summary.load_score = None;
-        }
-        Some(summary)
-    }
-
-    pub async fn report(&self, id: i64) -> Result<Report, Error> {
-        self.observe(id, |latest, history, target| Report {
-            health: latest.health.clone(),
-            load_offset: target.load_offset,
-            placement_score: placement_score(
-                latest.load_score(),
-                target.load_offset,
-                target.placement_paused,
-            ),
-            sample: latest.sample.clone(),
-            history: history.clone(),
-        })
-        .await
-    }
-
-    pub async fn health(&self, id: i64) -> Result<Health, Error> {
-        self.observe(id, |latest, _, _| latest.health.clone()).await
-    }
-
     async fn observe<T>(
         &self,
         id: i64,
-        select: impl FnOnce(&Snapshot, &VecDeque<Reading>, &credentials::MonitoringTarget) -> T,
-    ) -> Result<T, Error> {
+        select: impl FnOnce(&Snapshot, &VecDeque<LoadReading>, &credentials::MonitoringTarget) -> T,
+    ) -> Result<T, ServiceError> {
         let slot = self
             .monitor
             .nodes
@@ -212,12 +300,12 @@ impl VNodeService {
         // Fetch credentials after waiting for any earlier probe or key rotation.
         let target = credentials::monitoring_target(self.context.pool(), id)
             .await?
-            .ok_or(Error::NotFound("vNode not found"))?;
+            .ok_or(ServiceError::NotFound("vNode not found"))?;
         let row = &target.credentials;
         // A rotated key or changed destination must never inherit an old "online" result.
         let revision: [u8; 32] = Sha256::digest(&row.api_token_encrypted).into();
         if entry.revision != revision {
-            *entry = Entry {
+            *entry = MonitorEntry {
                 revision,
                 ..Default::default()
             };
@@ -228,17 +316,21 @@ impl VNodeService {
             .as_ref()
             .is_none_or(|value| value.fetched.elapsed() >= REUSE)
         {
-            let _permit = self.monitor.slots.try_acquire().map_err(|_| Error::Busy)?;
+            let _permit = self
+                .monitor
+                .slots
+                .try_acquire()
+                .map_err(|_| ServiceError::Busy)?;
             let snapshot = self.probe(row).await?;
             let health = &snapshot.health;
             let host = snapshot.sample.as_ref().map(|sample| &sample.host);
-            let inventory = host.and_then(|host| host.instances.as_ref());
+            let instance_metrics = host.and_then(|host| host.instances.as_ref());
             let load_score = snapshot.load_score();
 
             if entry.history.len() >= HISTORY {
                 entry.history.pop_front();
             }
-            entry.history.push_back(Reading {
+            entry.history.push_back(LoadReading {
                 checked_at: health.checked_at,
                 sampled_at_ms: health.sampled_at_ms,
                 status: health.status,
@@ -247,8 +339,9 @@ impl VNodeService {
                 memory: host.and_then(|h| h.memory.percent()),
                 storage: host.and_then(|h| h.storage.space.percent()),
                 pool_used_bytes: host.and_then(|h| h.storage.pool_used_bytes),
-                pool_disk_bytes: inventory.and_then(|i| i.pool_disk_bytes()),
-                pool_disk_partial: inventory.is_some_and(|i| i.partial_disk_usage()),
+                pool_disk_bytes: instance_metrics.and_then(|metrics| metrics.pool_disk_bytes()),
+                pool_disk_partial: instance_metrics
+                    .is_some_and(|metrics| metrics.partial_disk_usage()),
             });
             self.monitor.summaries.lock().await.insert(
                 row.id,
@@ -260,63 +353,18 @@ impl VNodeService {
             entry.latest = Some(snapshot);
         }
 
-        let latest = entry.latest.as_ref().ok_or(Error::Busy)?;
+        let latest = entry.latest.as_ref().ok_or(ServiceError::Busy)?;
         Ok(select(latest, &entry.history, &target))
     }
 
-    pub(super) async fn placement_sample(
-        &self,
-        id: i64,
-        previous: Option<&str>,
-    ) -> Result<Option<HostSample>, Error> {
-        let Some(remote) = previous else {
-            return self
-                .observe(id, |latest, _, target| {
-                    if target.placement_paused || latest.health.status != "online" {
-                        return None;
-                    }
-                    latest.sample.clone()
-                })
-                .await;
-        };
-
-        // During creation the guest can appear before its named ports are
-        // assigned. Wait for both, then read capacity newer than the guest.
-        if !super::instances::valid_id(remote) {
-            return Ok(None);
-        }
-        let _permit = self.monitor.slots.try_acquire().map_err(|_| Error::Busy)?;
-        let row = self.credentials(id).await?;
-        let connection = self.connect(&row).await?;
-        let stats = format!("/instances/{remote}/stats");
-        let networking = format!("/instances/{remote}/networking");
-        let (guest, network) = tokio::try_join!(
-            connection.get::<serde_json::Value>(&stats),
-            connection.get::<serde_json::Value>(&networking),
-        )?;
-        let Some(minimum) = guest["sampled_at_ms"].as_u64() else {
-            return Ok(None);
-        };
-        if guest["id"] != remote
-            || !guest["instance"]["status"].is_string()
-            || network["creation"] != "applied"
-        {
-            return Ok(None);
-        }
-        let fresh = self.probe(&row).await?;
-        Ok(fresh
-            .sample
-            .filter(|sample| fresh.health.status == "online" && sample.sampled_at_ms >= minimum))
-    }
-
-    async fn probe(&self, row: &credentials::Credentials) -> Result<Snapshot, Error> {
+    async fn probe(&self, row: &credentials::Credentials) -> Result<Snapshot, ServiceError> {
         let checked_at = Utc::now();
         let (ping, api) = match self.connect(row).await {
             Ok(connection) => tokio::join!(
                 timed(connection.ping()),
                 timed(connection.get::<HostSample>("/host/stats")),
             ),
-            Err(Error::Remote(error)) => (Err(error), Err(error)),
+            Err(ServiceError::Remote(error)) => (Err(error), Err(error)),
             Err(error) => return Err(error),
         };
 
@@ -325,7 +373,9 @@ impl VNodeService {
         let api_ms = api.as_ref().ok().map(|(ms, _)| *ms);
         let mut sample = api.ok().map(|(_, sample)| sample);
         let host = sample.as_ref().map(|sample| &sample.host);
-        let inventory_available = host.is_some_and(|h| h.instances.is_some());
+        let instance_metrics = host.and_then(|host| host.instances.as_ref());
+        let instance_metrics_available = instance_metrics.is_some();
+        let has_unknown_instances = instance_metrics.is_some_and(|metrics| metrics.unknown > 0);
         let storage_available = host.is_some_and(|h| h.storage.space.total_bytes.is_some());
         let sampled_at_ms = sample.as_ref().map(|sample| sample.sampled_at_ms);
         let status = match api_error {
@@ -339,10 +389,7 @@ impl VNodeService {
             {
                 "stale"
             }
-            None if !inventory_available
-                || !storage_available
-                || host.is_some_and(|h| h.instances.as_ref().is_some_and(|i| i.unknown > 0)) =>
-            {
+            None if !instance_metrics_available || !storage_available || has_unknown_instances => {
                 "degraded"
             }
             None => "online",
@@ -354,7 +401,7 @@ impl VNodeService {
                 *load = None;
             }
         }
-        let health = Health {
+        let health = VNodeHealth {
             checked_at,
             status,
             ping_ms: ping.ok().map(|(ms, _)| ms),
@@ -362,7 +409,7 @@ impl VNodeService {
             ping_error,
             api_error,
             sampled_at_ms,
-            inventory_available,
+            instance_metrics_available,
             storage_available,
         };
         Ok(Snapshot {
@@ -371,33 +418,14 @@ impl VNodeService {
             sample,
         })
     }
+}
 
-    pub async fn guests(&self, id: i64, include_registrations: bool) -> Result<GuestSample, Error> {
-        let _permit = self.monitor.slots.try_acquire().map_err(|_| Error::Busy)?;
-        let connection = self.connect(&self.credentials(id).await?).await?;
-        let mut sample: GuestSample = connection.get("/instances/stats").await?;
-        if include_registrations {
-            sample.registrations = crate::db::instances::registrations(self.context.pool(), id)
-                .await?
-                .into_iter()
-                .collect();
-        }
-        Ok(sample)
+// Offset only affects placement. A missing reading must stay unavailable.
+pub fn placement_score(load: Option<u8>, offset: i16, paused: bool) -> Option<u8> {
+    if paused {
+        return None;
     }
-
-    pub async fn pools(&self, id: i64) -> Result<Pools, Error> {
-        let _permit = self.monitor.slots.try_acquire().map_err(|_| Error::Busy)?;
-        let connection = self.connect(&self.credentials(id).await?).await?;
-        let mut pools: Pools = connection.get("/networking/capacity").await?;
-        self.apply_pool_aliases(id, &mut pools.port_pools).await?;
-        Ok(pools)
-    }
-
-    pub async fn bridges(&self, id: i64) -> Result<Vec<Bridge>, Error> {
-        let _permit = self.monitor.slots.try_acquire().map_err(|_| Error::Busy)?;
-        let connection = self.connect(&self.credentials(id).await?).await?;
-        Ok(connection.get("/networks").await?)
-    }
+    Some((i16::from(load?) + offset).clamp(0, 100) as u8)
 }
 
 async fn timed<T>(

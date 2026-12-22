@@ -1,12 +1,12 @@
 use super::{
     Viewer,
-    blueprint::{SLOTS, content_type, multipart_error, open_local},
+    upload::{SLOTS, content_type, multipart_error, open_local},
 };
 use crate::{
     extractors::path::SnowflakePath,
     permissions::Permission,
     response::{ApiError, ApiResponse},
-    services::vnodes::instances::blueprint::package,
+    services::blueprints::BlueprintService,
     state::AppState,
 };
 use axum::{
@@ -28,15 +28,76 @@ use vertex_blueprint::{Limits, MANIFEST_PATH};
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
 #[derive(Serialize)]
-pub struct Document {
+pub struct BlueprintDocument {
     filename: String,
     sha256: Option<String>,
     manifest: String,
     files: BTreeMap<String, String>,
 }
 
-fn unpack(filename: String, sha256: Option<String>, archive: &[u8]) -> Result<Document, ApiError> {
-    let source = package(archive)?;
+pub async fn open_blueprint_editor(
+    viewer: Viewer,
+    request: Request,
+) -> Result<ApiResponse<BlueprintDocument>, ApiError> {
+    viewer.actor.require(Permission::BlueprintsUpload)?;
+    let document = open_local(request, |filename, archive| {
+        unpack(filename, None, &archive)
+    })
+    .await?;
+    Ok(ApiResponse::ok(document))
+}
+
+pub async fn edit_stored_blueprint(
+    State(state): State<AppState>,
+    viewer: Viewer,
+    SnowflakePath(id): SnowflakePath,
+) -> Result<ApiResponse<BlueprintDocument>, ApiError> {
+    viewer.actor.require(Permission::BlueprintsUpload)?;
+    viewer.actor.require(Permission::BlueprintsDownload)?;
+    let slot = SLOTS.try_acquire().map_err(|_| ApiError::RateLimited)?;
+    let file = state.services.blueprints.get_blueprint_file(id).await?;
+    let document = tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        unpack(file.filename, Some(file.sha256), &file.package)
+    })
+    .await
+    .map_err(|_| ApiError::Internal)??;
+    Ok(ApiResponse::ok(document))
+}
+
+pub async fn build_blueprint(
+    viewer: Viewer,
+    request: Request,
+) -> Result<impl IntoResponse, ApiError> {
+    viewer.actor.require(Permission::BlueprintsUpload)?;
+    let slot = SLOTS.try_acquire().map_err(|_| ApiError::RateLimited)?;
+    let files = timeout(Duration::from_secs(120), read_files(request))
+        .await
+        .map_err(|_| ApiError::BadRequest("Blueprint upload timed out"))??;
+    let archive = tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        pack(files)
+    })
+    .await
+    .map_err(|_| ApiError::Internal)??;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/octet-stream"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"blueprint.vbp\"",
+            ),
+        ],
+        archive,
+    ))
+}
+
+fn unpack(
+    filename: String,
+    sha256: Option<String>,
+    archive: &[u8],
+) -> Result<BlueprintDocument, ApiError> {
+    let source = BlueprintService::read_package(archive)?;
     let mut files = BTreeMap::new();
     for (path, _) in source.entries() {
         if path != MANIFEST_PATH {
@@ -50,39 +111,12 @@ fn unpack(filename: String, sha256: Option<String>, archive: &[u8]) -> Result<Do
     let manifest = std::str::from_utf8(bytes)
         .map_err(|_| ApiError::Internal)?
         .to_owned();
-    Ok(Document {
+    Ok(BlueprintDocument {
         filename,
         sha256,
         manifest,
         files,
     })
-}
-
-pub async fn open(viewer: Viewer, request: Request) -> Result<ApiResponse<Document>, ApiError> {
-    viewer.actor.require(Permission::BlueprintsUpload)?;
-    let document = open_local(request, |filename, archive| {
-        unpack(filename, None, &archive)
-    })
-    .await?;
-    Ok(ApiResponse::ok(document))
-}
-
-pub async fn stored(
-    State(state): State<AppState>,
-    viewer: Viewer,
-    SnowflakePath(id): SnowflakePath,
-) -> Result<ApiResponse<Document>, ApiError> {
-    viewer.actor.require(Permission::BlueprintsUpload)?;
-    viewer.actor.require(Permission::BlueprintsDownload)?;
-    let slot = SLOTS.try_acquire().map_err(|_| ApiError::RateLimited)?;
-    let file = state.services.blueprints.file(id).await?;
-    let document = tokio::task::spawn_blocking(move || {
-        let _slot = slot;
-        unpack(file.filename, Some(file.sha256), &file.package)
-    })
-    .await
-    .map_err(|_| ApiError::Internal)??;
-    Ok(ApiResponse::ok(document))
 }
 
 async fn read_files(request: Request) -> Result<BTreeMap<String, Bytes>, ApiError> {
@@ -135,30 +169,6 @@ fn pack(files: BTreeMap<String, Bytes>) -> Result<Vec<u8>, ApiError> {
         .into_inner();
 
     // Reopen the exact bytes with the same path, manifest and reference checks as an upload.
-    package(&archive)?;
+    BlueprintService::read_package(&archive)?;
     Ok(archive)
-}
-
-pub async fn build(viewer: Viewer, request: Request) -> Result<impl IntoResponse, ApiError> {
-    viewer.actor.require(Permission::BlueprintsUpload)?;
-    let slot = SLOTS.try_acquire().map_err(|_| ApiError::RateLimited)?;
-    let files = timeout(Duration::from_secs(120), read_files(request))
-        .await
-        .map_err(|_| ApiError::BadRequest("Blueprint upload timed out"))??;
-    let archive = tokio::task::spawn_blocking(move || {
-        let _slot = slot;
-        pack(files)
-    })
-    .await
-    .map_err(|_| ApiError::Internal)??;
-    Ok((
-        [
-            (header::CONTENT_TYPE, "application/octet-stream"),
-            (
-                header::CONTENT_DISPOSITION,
-                "attachment; filename=\"blueprint.vbp\"",
-            ),
-        ],
-        archive,
-    ))
 }

@@ -1,25 +1,24 @@
-mod api;
+mod browser_security;
 mod cli;
 mod config;
 mod db;
 mod error;
+mod extractors;
+mod handlers;
+mod integrations;
 mod logging;
 mod permissions;
 mod response;
+mod routes;
+mod security;
 mod server;
+mod services;
 mod state;
 mod types;
 
-mod extractors;
-mod integrations;
-mod security;
-
-mod handlers;
-mod services;
-
 use cli::Command;
 use config::Config;
-use error::{Error, Result};
+use error::{AppError, Result};
 use services::{Services, access::AccessService, ids::IdService, roles::RoleService};
 use std::time::Instant;
 use tokio::net::TcpListener;
@@ -47,13 +46,13 @@ async fn main() -> Result<()> {
 
     tracing::info!(max_connections = %config.db_max_connections, "PostgreSQL connected");
 
-    db::migrations::run(&pool).await?;
+    db::migrations::run_migrations(&pool).await?;
 
     // 3. Initialize the shared permission and hierarchy services.
     let (ids, mut lease) = IdService::acquire(pool.clone()).await?;
     let access = AccessService::new(pool.clone());
     let roles = RoleService::new(pool.clone(), ids.clone(), access.clone());
-    roles.initialize().await?;
+    roles.initialize_roles().await?;
 
     if !matches!(command, Command::Serve) {
         let result = command.execute_local(&roles, &pool, &ids).await;
@@ -69,11 +68,11 @@ async fn main() -> Result<()> {
     // 4. Bind the listener and initialize application services.
     let listener = TcpListener::bind(config.api_host)
         .await
-        .map_err(Error::Bind)?;
+        .map_err(AppError::Bind)?;
 
     let asset_listener = match config.extension_host {
         Some(address) => {
-            let listener = TcpListener::bind(address).await.map_err(Error::Bind)?;
+            let listener = TcpListener::bind(address).await.map_err(AppError::Bind)?;
             tracing::info!(%address, "Extension asset listener ready");
             Some(listener)
         }
@@ -81,12 +80,12 @@ async fn main() -> Result<()> {
     };
 
     let encryption = services::encryption::EncryptionService::new(config.encryption);
-    services::panel_settings::initialize(&pool, &ids, &encryption).await?;
+    services::panel_settings::initialize_panel_settings(&pool, &ids, &encryption).await?;
     let (mail, mut mail_worker) =
         integrations::mail::MailService::new(pool.clone(), encryption.clone())?;
     let passwords = security::passwords::PasswordService::new()
         .await
-        .map_err(services::auth::Error::from)?;
+        .map_err(services::auth::AuthError::from)?;
 
     let services = Services::new(
         pool.clone(),
@@ -97,7 +96,7 @@ async fn main() -> Result<()> {
         roles,
         encryption,
     );
-    services.panel_config.initialize().await?;
+    services.panel_config.initialize_panel_config().await?;
     let verified = services.vnodes.verify_credentials().await?;
 
     tracing::info!(
@@ -106,18 +105,18 @@ async fn main() -> Result<()> {
         "Encrypted vNode credentials verified"
     );
     let monitoring = tokio::spawn(services.vnodes.clone().monitor_nodes());
-    let imports = tokio::spawn(services.vnodes.clone().monitor_menu_imports());
-    let state = state::new(services);
+    let imports = tokio::spawn(services.instances.clone().monitor_menu_imports());
+    let state = state::new(services, config.trusted_proxies);
 
     tracing::info!("Authentication, permissions, sessions and email worker initialized");
 
     // 5. Build routes and serve until shutdown or worker lease loss.
-    let app = api::routes(state.clone());
+    let app = routes::routes(state.clone());
     let server = server::serve(listener, app, &lease, started);
     let server_result = if let Some(assets) = asset_listener {
         tokio::select! {
             result = server => result,
-            result = axum::serve(assets, api::extensions::assets(state)) => result.map_err(Error::Serve),
+            result = axum::serve(assets, routes::extensions::assets(state)) => result.map_err(AppError::Serve),
         }
     } else {
         server.await

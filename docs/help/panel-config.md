@@ -25,7 +25,7 @@ Editing an active SMTP server affects the next email. Changing the server, port,
 
 Choose **Remove SMTP** to delete the saved connection and password from vPanel. If SMTP is active, the confirmation offers to switch to a saved Resend key. If there is no key, type **DISABLE** to confirm that all outgoing email will stop. The provider account itself stays unchanged.
 
-To keep your credentials, choose **Change provider → Off** instead. Existing users can still sign in. New registrations, account setup, password resets and email changes need email delivery. Choose a configured provider to resume them.
+To keep your credentials, choose **Change provider → Off** instead. Verified users can still sign in without new IP checks. New registrations, account setup, password resets and email changes need email delivery. Choose a configured provider to resume these features and IP checks.
 
 ## Preview a layout
 

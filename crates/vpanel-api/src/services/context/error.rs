@@ -1,5 +1,5 @@
 #[derive(Debug, thiserror::Error)]
-pub enum Error {
+pub enum ServiceError {
     #[error("{0}")]
     Validation(&'static str),
 
@@ -22,7 +22,7 @@ pub enum Error {
     StoredCredentials {
         node_id: i64,
         #[source]
-        source: crate::services::encryption::Error,
+        source: crate::services::encryption::EncryptionError,
     },
 
     #[error("Stored vNode {0} token has an invalid format")]
@@ -35,22 +35,22 @@ pub enum Error {
     Remote(#[from] crate::services::vnodes::transport::Failure),
 
     #[error(transparent)]
-    Security(#[from] crate::security::Error),
+    Security(#[from] crate::security::SecurityError),
 
     #[error("Service database operation failed")]
     Database(#[source] sqlx::Error),
 
     #[error(transparent)]
-    Access(#[from] crate::services::access::Error),
+    Access(#[from] crate::services::access::AccessError),
 
     #[error(transparent)]
-    Encryption(#[from] crate::services::encryption::Error),
+    Encryption(#[from] crate::services::encryption::EncryptionError),
 
     #[error(transparent)]
     Ids(#[from] crate::services::ids::IdError),
 }
 
-impl From<sqlx::Error> for Error {
+impl From<sqlx::Error> for ServiceError {
     fn from(error: sqlx::Error) -> Self {
         if let Some(database) = error.as_database_error() {
             if database.constraint() == Some("extensions_slug_key") {

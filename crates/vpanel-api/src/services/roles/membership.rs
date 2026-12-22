@@ -1,8 +1,8 @@
-use super::{Change, Error, Role, RoleService, ensure_manageable};
+use super::{AccessError, Role, RoleAuditEvent, RoleService};
 use crate::{
     db::{
-        auth::users,
         roles::{self, membership},
+        users,
     },
     permissions::{Permission, role::Kind},
     services::sessions::Principal,
@@ -10,54 +10,54 @@ use crate::{
 use serde_json::json;
 
 impl RoleService {
-    pub async fn member_roles(&self, user_id: i64) -> Result<Vec<Role>, Error> {
-        let user = users::by_id(&self.pool, user_id)
+    pub async fn list_user_roles(&self, user_id: i64) -> Result<Vec<Role>, AccessError> {
+        let user = users::get_user(&self.pool, user_id)
             .await?
-            .ok_or(Error::NotFound("Member not found"))?;
+            .ok_or(AccessError::NotFound("Member not found"))?;
 
         if user.deleted_at.is_some() {
-            return Err(Error::NotFound("Member not found"));
+            return Err(AccessError::NotFound("Member not found"));
         }
 
-        roles::for_member(&self.pool, user_id)
+        roles::list_user_roles(&self.pool, user_id)
             .await?
             .into_iter()
             .map(Role::try_from)
             .collect()
     }
 
-    pub async fn members(
+    pub async fn list_role_members(
         &self,
         role_id: i64,
         before: Option<i64>,
         limit: i64,
         search: &str,
-    ) -> Result<Vec<membership::Member>, Error> {
-        let role = self.get(role_id).await?;
+    ) -> Result<Vec<membership::Member>, AccessError> {
+        let role = self.get_role(role_id).await?;
 
         if role.kind == Kind::Everyone {
-            return Ok(membership::everyone(&self.pool, before, limit, search).await?);
+            return Ok(membership::list_everyone_members(&self.pool, before, limit, search).await?);
         }
 
-        Ok(membership::list(&self.pool, role_id, before, limit, search).await?)
+        Ok(membership::list_role_members(&self.pool, role_id, before, limit, search).await?)
     }
 
-    pub async fn assign(
+    pub async fn assign_role(
         &self,
         principal: &Principal,
         user_id: i64,
         role_id: i64,
-    ) -> Result<(), Error> {
+    ) -> Result<(), AccessError> {
         self.change_membership(principal, user_id, role_id, true)
             .await
     }
 
-    pub async fn revoke(
+    pub async fn revoke_role(
         &self,
         principal: &Principal,
         user_id: i64,
         role_id: i64,
-    ) -> Result<(), Error> {
+    ) -> Result<(), AccessError> {
         self.change_membership(principal, user_id, role_id, false)
             .await
     }
@@ -68,33 +68,38 @@ impl RoleService {
         user_id: i64,
         role_id: i64,
         assign: bool,
-    ) -> Result<(), Error> {
+    ) -> Result<(), AccessError> {
         let permission = if assign {
             Permission::RolesAssign
         } else {
             Permission::RolesRevoke
         };
-        let (mut transaction, actor) = self.begin_mutation(principal, permission).await?;
+        let (mut transaction, actor) = self
+            .access
+            .begin_admin_transaction(principal, permission)
+            .await?;
 
-        let role = self.role_in(&mut transaction, role_id).await?;
-        ensure_manageable(&actor, &role)?;
+        let role = self
+            .get_role_in_transaction(&mut transaction, role_id)
+            .await?;
+        role.ensure_manageable(&actor)?;
 
-        let user = users::lock(&mut transaction, user_id)
+        let user = users::lock_user(&mut transaction, user_id)
             .await?
-            .ok_or(Error::NotFound("Member not found"))?;
+            .ok_or(AccessError::NotFound("Member not found"))?;
 
         if user.deleted_at.is_some() || user.acc_disabled_at.is_some() {
-            return Err(Error::Forbidden(
+            return Err(AccessError::Forbidden(
                 "Role assignments require an active account",
             ));
         }
 
-        let target_roles = roles::for_member(&mut *transaction, user_id).await?;
+        let target_roles = roles::list_user_roles(&mut *transaction, user_id).await?;
         let highest_position = target_roles
             .iter()
             .map(|role| role.position)
             .min()
-            .ok_or(Error::Uninitialized)?;
+            .ok_or(AccessError::Uninitialized)?;
         // Self-management still requires the affected role to be below the actor.
         // Other members must also be below the actor in the hierarchy.
         if principal.session()?.user_id != user_id {
@@ -102,7 +107,7 @@ impl RoleService {
         }
 
         let changed = if assign {
-            membership::assign(
+            membership::assign_role(
                 &mut transaction,
                 user_id,
                 role_id,
@@ -110,7 +115,7 @@ impl RoleService {
             )
             .await?
         } else {
-            membership::revoke(&mut transaction, user_id, role_id).await?
+            membership::revoke_role(&mut transaction, user_id, role_id).await?
         };
 
         if changed {
@@ -120,9 +125,9 @@ impl RoleService {
                 "member.role_revoked"
             };
 
-            self.record(
+            self.record_audit_event(
                 &mut transaction,
-                Change {
+                RoleAuditEvent {
                     actor_id: Some(principal.session()?.user_id),
                     target_user_id: Some(user_id),
                     role_id: Some(role_id),

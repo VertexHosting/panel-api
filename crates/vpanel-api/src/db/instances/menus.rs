@@ -124,7 +124,7 @@ pub async fn lock_menu(
     Ok(menu.is_some())
 }
 
-pub async fn list<'e>(
+pub async fn list_menus<'e>(
     executor: impl Executor<'e, Database = Postgres>,
     instance_id: i64,
     application_id: Option<&str>,
@@ -145,7 +145,7 @@ pub async fn list<'e>(
     .await
 }
 
-pub async fn get<'e>(
+pub async fn get_menu<'e>(
     executor: impl Executor<'e, Database = Postgres>,
     instance_id: i64,
     menu_id: i64,
@@ -165,7 +165,10 @@ pub async fn get<'e>(
 }
 
 /// Append to the instance or application's menu list. Returns false if the instance is missing.
-pub async fn create(tx: &mut Transaction<'_>, input: NewMenu<'_>) -> Result<bool, sqlx::Error> {
+pub async fn create_menu(
+    tx: &mut Transaction<'_>,
+    input: NewMenu<'_>,
+) -> Result<bool, sqlx::Error> {
     if !lock_instance(tx, input.instance_id).await? {
         return Ok(false);
     }
@@ -192,7 +195,7 @@ pub async fn create(tx: &mut Transaction<'_>, input: NewMenu<'_>) -> Result<bool
     Ok(true)
 }
 
-pub async fn update(
+pub async fn update_menu(
     tx: &mut Transaction<'_>,
     instance_id: i64,
     menu_id: i64,
@@ -229,7 +232,7 @@ pub async fn move_menu(
         return Ok(false);
     }
 
-    let Some(menu) = get(&mut **tx, instance_id, menu_id).await? else {
+    let Some(menu) = get_menu(&mut **tx, instance_id, menu_id).await? else {
         return Ok(false);
     };
 
@@ -269,7 +272,7 @@ pub async fn move_menu(
 }
 
 /// Close the gap and return the deleted menu's previous position and application.
-pub async fn delete(
+pub async fn delete_menu(
     tx: &mut Transaction<'_>,
     instance_id: i64,
     menu_id: i64,
@@ -298,51 +301,8 @@ pub async fn delete(
     Ok(deleted)
 }
 
-async fn next_menu_position(
-    tx: &mut Transaction<'_>,
-    instance_id: i64,
-    application_id: Option<&str>,
-) -> Result<i32, sqlx::Error> {
-    sqlx::query_scalar(
-        r#"
-        SELECT COALESCE(MAX(position), -1) + 1
-        FROM instance_menus
-        WHERE instance_id = $1
-          AND application_id IS NOT DISTINCT FROM $2
-        "#,
-    )
-    .bind(instance_id)
-    .bind(application_id)
-    .fetch_one(&mut **tx)
-    .await
-}
-
-async fn shift_menus_after_delete(
-    tx: &mut Transaction<'_>,
-    instance_id: i64,
-    application_id: Option<&str>,
-    deleted_position: i32,
-) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        r#"
-        UPDATE instance_menus m
-        SET position = position - 1, updated_at = NOW()
-        WHERE m.instance_id = $1
-          AND m.position > $2
-          AND m.application_id IS NOT DISTINCT FROM $3
-        "#,
-    )
-    .bind(instance_id)
-    .bind(deleted_position)
-    .bind(application_id)
-    .execute(&mut **tx)
-    .await?;
-
-    Ok(())
-}
-
 /// Check for scripts before a change that could remove one, including a cascading delete.
-pub async fn has_scripts(
+pub async fn menu_has_scripts(
     tx: &mut Transaction<'_>,
     instance_id: i64,
     menu_id: i64,
@@ -368,7 +328,7 @@ pub async fn has_scripts(
 }
 
 /// Only fetch the layout. The editor reads source separately after checking guest exec.
-pub async fn list_items<'e>(
+pub async fn list_menu_items<'e>(
     executor: impl Executor<'e, Database = Postgres>,
     instance_id: i64,
     menu_id: i64,
@@ -390,7 +350,7 @@ pub async fn list_items<'e>(
     .await
 }
 
-pub async fn get_item<'e>(
+pub async fn get_menu_item<'e>(
     executor: impl Executor<'e, Database = Postgres>,
     instance_id: i64,
     menu_id: i64,
@@ -414,7 +374,7 @@ pub async fn get_item<'e>(
 }
 
 /// Keep the batch in menu order and cap the total script text held by one request.
-pub async fn getters(
+pub async fn list_menu_getters(
     tx: &mut Transaction<'_>,
     instance_id: i64,
     menu_id: i64,
@@ -451,7 +411,7 @@ pub async fn getters(
 }
 
 /// Append to the menu. Returns false if the menu is missing from this instance.
-pub async fn create_item(
+pub async fn create_menu_item(
     tx: &mut Transaction<'_>,
     instance_id: i64,
     input: NewMenuItem<'_>,
@@ -490,7 +450,7 @@ pub async fn create_item(
     Ok(true)
 }
 
-pub async fn update_item(
+pub async fn update_menu_item(
     tx: &mut Transaction<'_>,
     instance_id: i64,
     menu_id: i64,
@@ -531,7 +491,7 @@ pub async fn update_item(
 }
 
 /// Move within one menu. A missing item or out-of-range destination returns false.
-pub async fn move_item(
+pub async fn move_menu_item(
     tx: &mut Transaction<'_>,
     instance_id: i64,
     menu_id: i64,
@@ -587,7 +547,7 @@ pub async fn move_item(
 }
 
 /// Close the gap and return the deleted item's previous position.
-pub async fn delete_item(
+pub async fn delete_menu_item(
     tx: &mut Transaction<'_>,
     instance_id: i64,
     menu_id: i64,
@@ -619,6 +579,49 @@ pub async fn delete_item(
     }
 
     Ok(deleted)
+}
+
+async fn next_menu_position(
+    tx: &mut Transaction<'_>,
+    instance_id: i64,
+    application_id: Option<&str>,
+) -> Result<i32, sqlx::Error> {
+    sqlx::query_scalar(
+        r#"
+        SELECT COALESCE(MAX(position), -1) + 1
+        FROM instance_menus
+        WHERE instance_id = $1
+          AND application_id IS NOT DISTINCT FROM $2
+        "#,
+    )
+    .bind(instance_id)
+    .bind(application_id)
+    .fetch_one(&mut **tx)
+    .await
+}
+
+async fn shift_menus_after_delete(
+    tx: &mut Transaction<'_>,
+    instance_id: i64,
+    application_id: Option<&str>,
+    deleted_position: i32,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        r#"
+        UPDATE instance_menus m
+        SET position = position - 1, updated_at = NOW()
+        WHERE m.instance_id = $1
+          AND m.position > $2
+          AND m.application_id IS NOT DISTINCT FROM $3
+        "#,
+    )
+    .bind(instance_id)
+    .bind(deleted_position)
+    .bind(application_id)
+    .execute(&mut **tx)
+    .await?;
+
+    Ok(())
 }
 
 async fn next_item_position(tx: &mut Transaction<'_>, menu_id: i64) -> Result<i32, sqlx::Error> {

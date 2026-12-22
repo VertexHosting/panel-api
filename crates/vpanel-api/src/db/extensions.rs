@@ -5,7 +5,7 @@ use serde_json::Value;
 use sqlx::{PgPool, types::Json};
 
 #[derive(sqlx::FromRow, Serialize)]
-pub struct Summary {
+pub struct ExtensionSummary {
     id: String,
     revision: String,
     manifest: Value,
@@ -28,7 +28,30 @@ pub struct Installation {
     pub has_secret: bool,
 }
 
-pub async fn list(pool: &PgPool, show_names: bool) -> Result<Vec<Summary>, sqlx::Error> {
+#[derive(sqlx::FromRow)]
+pub struct EditorSource {
+    pub revision: String,
+    pub enabled: bool,
+    pub package: Vec<u8>,
+}
+
+#[derive(sqlx::FromRow)]
+pub struct ExtensionAsset {
+    pub content: Vec<u8>,
+    pub api_url: Option<String>,
+}
+
+#[derive(sqlx::FromRow)]
+pub struct Redemption {
+    pub user_id: i64,
+    pub session_id: i64,
+    pub instance_id: Option<i64>,
+}
+
+pub async fn list_extensions(
+    pool: &PgPool,
+    show_names: bool,
+) -> Result<Vec<ExtensionSummary>, sqlx::Error> {
     sqlx::query_as(
         "SELECT id::text, revision::text, manifest, enabled, all_users, api_url,
             secret_hash IS NOT NULL AS has_secret, sha256, octet_length(package) AS size_bytes,
@@ -47,29 +70,25 @@ pub async fn list(pool: &PgPool, show_names: bool) -> Result<Vec<Summary>, sqlx:
     .await
 }
 
-pub async fn download(pool: &PgPool, id: i64) -> Result<Option<Vec<u8>>, sqlx::Error> {
+pub async fn download_extension(pool: &PgPool, id: i64) -> Result<Option<Vec<u8>>, sqlx::Error> {
     sqlx::query_scalar("SELECT package FROM extensions WHERE id = $1")
         .bind(id)
         .fetch_optional(pool)
         .await
 }
 
-#[derive(sqlx::FromRow)]
-pub struct EditorSource {
-    pub revision: String,
-    pub enabled: bool,
-    pub package: Vec<u8>,
-}
-
 // Always open the bytes and their replacement revision from the same snapshot.
-pub async fn editor_source(pool: &PgPool, id: i64) -> Result<Option<EditorSource>, sqlx::Error> {
+pub async fn get_extension_source(
+    pool: &PgPool,
+    id: i64,
+) -> Result<Option<EditorSource>, sqlx::Error> {
     sqlx::query_as("SELECT revision::text, enabled, package FROM extensions WHERE id = $1")
         .bind(id)
         .fetch_optional(pool)
         .await
 }
 
-pub async fn preview(
+pub async fn preview_extension_draft(
     tx: &mut Transaction<'_>,
     session: i64,
     hash: &[u8],
@@ -100,11 +119,11 @@ pub async fn preview(
     Ok(())
 }
 
-pub async fn preview_asset(
+pub async fn get_extension_preview_asset(
     pool: &PgPool,
     hash: &[u8],
     path: &str,
-) -> Result<Option<Asset>, sqlx::Error> {
+) -> Result<Option<ExtensionAsset>, sqlx::Error> {
     sqlx::query_as(
         "SELECT p.content, NULL::text AS api_url FROM extension_preview_assets p
          JOIN session_tokens s ON s.id = p.session_id AND s.expires_at > now() AND s.api_key_name IS NULL
@@ -113,12 +132,15 @@ pub async fn preview_asset(
     ).bind(hash).bind(path).fetch_optional(pool).await
 }
 
-pub async fn lock(tx: &mut Transaction<'_>, id: i64) -> Result<Option<Installation>, sqlx::Error> {
+pub async fn lock_extension(
+    tx: &mut Transaction<'_>,
+    id: i64,
+) -> Result<Option<Installation>, sqlx::Error> {
     sqlx::query_as("SELECT slug, enabled, revision, api_url, secret_hash IS NOT NULL AS has_secret FROM extensions WHERE id = $1 FOR UPDATE")
         .bind(id).fetch_optional(&mut **tx).await
 }
 
-pub async fn store(
+pub async fn store_extension(
     tx: &mut Transaction<'_>,
     id: i64,
     package: &Package,
@@ -167,7 +189,7 @@ pub async fn store(
     Ok(())
 }
 
-pub async fn configure(
+pub async fn configure_extension(
     tx: &mut Transaction<'_>,
     id: i64,
     enabled: bool,
@@ -200,7 +222,11 @@ pub async fn configure(
     Ok(inserted.rows_affected() == users.len() as u64)
 }
 
-pub async fn rotate(tx: &mut Transaction<'_>, id: i64, hash: &[u8]) -> Result<(), sqlx::Error> {
+pub async fn rotate_extension_secret(
+    tx: &mut Transaction<'_>,
+    id: i64,
+    hash: &[u8],
+) -> Result<(), sqlx::Error> {
     sqlx::query("UPDATE extensions SET secret_hash = $2 WHERE id = $1")
         .bind(id)
         .bind(hash)
@@ -209,7 +235,7 @@ pub async fn rotate(tx: &mut Transaction<'_>, id: i64, hash: &[u8]) -> Result<()
     Ok(())
 }
 
-pub async fn invalidate(
+pub async fn invalidate_extension_tickets(
     tx: &mut Transaction<'_>,
     id: i64,
     revision: i64,
@@ -226,7 +252,10 @@ pub async fn invalidate(
     Ok(())
 }
 
-pub async fn invalidate_host(tx: &mut Transaction<'_>, revision: i64) -> Result<(), sqlx::Error> {
+pub async fn invalidate_host_tickets(
+    tx: &mut Transaction<'_>,
+    revision: i64,
+) -> Result<(), sqlx::Error> {
     // Wait for in-flight launches before revoking their tickets. A changed revision
     // also tells open panels to reload their frames on the next registry refresh.
     sqlx::query("UPDATE extensions SET revision = $1, updated_at = now() WHERE enabled")
@@ -242,7 +271,7 @@ pub async fn invalidate_host(tx: &mut Transaction<'_>, revision: i64) -> Result<
     Ok(())
 }
 
-pub async fn delete(tx: &mut Transaction<'_>, id: i64) -> Result<(), sqlx::Error> {
+pub async fn delete_extension(tx: &mut Transaction<'_>, id: i64) -> Result<(), sqlx::Error> {
     sqlx::query("DELETE FROM extensions WHERE id = $1")
         .bind(id)
         .execute(&mut **tx)
@@ -250,7 +279,10 @@ pub async fn delete(tx: &mut Transaction<'_>, id: i64) -> Result<(), sqlx::Error
     Ok(())
 }
 
-pub async fn registry(pool: &PgPool, user: i64) -> Result<Vec<Value>, sqlx::Error> {
+pub async fn list_available_extensions(
+    pool: &PgPool,
+    user: i64,
+) -> Result<Vec<Value>, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT manifest || jsonb_build_object('revision', revision::text, 'api_url', api_url)
          FROM extensions e WHERE enabled AND (all_users OR EXISTS
@@ -262,7 +294,7 @@ pub async fn registry(pool: &PgPool, user: i64) -> Result<Vec<Value>, sqlx::Erro
     .await
 }
 
-pub async fn available(
+pub async fn lock_available_extension_id(
     tx: &mut Transaction<'_>,
     slug: &str,
     revision: i64,
@@ -290,7 +322,7 @@ pub async fn available(
     .await
 }
 
-pub async fn issue(
+pub async fn issue_extension_ticket(
     tx: &mut Transaction<'_>,
     id: i64,
     session: i64,
@@ -307,13 +339,11 @@ pub async fn issue(
     Ok(())
 }
 
-#[derive(sqlx::FromRow)]
-pub struct Asset {
-    pub content: Vec<u8>,
-    pub api_url: Option<String>,
-}
-
-pub async fn asset(pool: &PgPool, hash: &[u8], path: &str) -> Result<Option<Asset>, sqlx::Error> {
+pub async fn get_extension_asset(
+    pool: &PgPool,
+    hash: &[u8],
+    path: &str,
+) -> Result<Option<ExtensionAsset>, sqlx::Error> {
     sqlx::query_as(
         "SELECT a.content, e.api_url FROM extension_tickets t
          JOIN extensions e ON e.id = t.extension_id AND e.enabled
@@ -325,14 +355,7 @@ pub async fn asset(pool: &PgPool, hash: &[u8], path: &str) -> Result<Option<Asse
     ).bind(hash).bind(path).fetch_optional(pool).await
 }
 
-#[derive(sqlx::FromRow)]
-pub struct Redemption {
-    pub user_id: i64,
-    pub session_id: i64,
-    pub instance_id: Option<i64>,
-}
-
-pub async fn redeem(
+pub async fn redeem_extension_ticket(
     tx: &mut Transaction<'_>,
     slug: &str,
     secret: &[u8],

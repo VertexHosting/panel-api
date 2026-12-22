@@ -1,4 +1,4 @@
-use super::Error;
+use super::ServiceError;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -7,9 +7,12 @@ use std::{
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 pub const MAX_BYTES: usize = 10_000_000;
+
 pub const MANIFEST_LIMIT: usize = 32 * 1024;
+
 pub const MAX_ENTRIES: usize = 512;
-const INVALID_ZIP: Error = Error::Validation("Expected a valid .vpx ZIP archive");
+
+const INVALID_ZIP: ServiceError = ServiceError::Validation("Expected a valid .vpx ZIP archive");
 
 pub struct Package {
     pub manifest: Manifest,
@@ -46,57 +49,45 @@ enum Slot {
     Card { title: String, entry: String },
 }
 
-fn label(value: &str) -> bool {
-    !value.trim().is_empty()
-        && value.encode_utf16().count() <= 80
-        && !value.chars().any(char::is_control)
-}
-
-fn slug(value: &str) -> bool {
-    label(value)
-        && !value.starts_with(['-', '.'])
-        && value
-            .bytes()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"-.".contains(&c))
-}
-
 impl Package {
     // Validate exactly the archive the editor will download or install.
-    pub fn build(files: BTreeMap<String, impl AsRef<[u8]>>) -> Result<Vec<u8>, Error> {
+    pub fn build(files: BTreeMap<String, impl AsRef<[u8]>>) -> Result<Vec<u8>, ServiceError> {
         let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
         let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
         for (path, data) in files {
             writer
                 .start_file(path, options)
-                .map_err(|_| Error::Validation("Invalid extension path"))?;
+                .map_err(|_| ServiceError::Validation("Invalid extension path"))?;
             writer
                 .write_all(data.as_ref())
-                .map_err(|_| Error::Validation("Cannot write extension file"))?;
+                .map_err(|_| ServiceError::Validation("Cannot write extension file"))?;
         }
         let archive = writer
             .finish()
-            .map_err(|_| Error::Validation("Cannot finish extension package"))?
+            .map_err(|_| ServiceError::Validation("Cannot finish extension package"))?
             .into_inner();
         if archive.len() > MAX_BYTES {
-            return Err(Error::Validation("Compressed extension exceeds 10 MB"));
+            return Err(ServiceError::Validation(
+                "Compressed extension exceeds 10 MB",
+            ));
         }
         Self::read(&archive)?;
         Ok(archive)
     }
 
-    pub fn read(bytes: &[u8]) -> Result<Self, Error> {
+    pub fn read(bytes: &[u8]) -> Result<Self, ServiceError> {
         let mut files = unpack(bytes)?;
         let raw = files
             .remove("manifest.json")
-            .ok_or(Error::Validation("Missing manifest.json"))?;
+            .ok_or(ServiceError::Validation("Missing manifest.json"))?;
         let manifest: Manifest = serde_json::from_slice(&raw)
-            .map_err(|_| Error::Validation("Invalid extension manifest or unknown slot"))?;
+            .map_err(|_| ServiceError::Validation("Invalid extension manifest or unknown slot"))?;
         if manifest.format_version != 1
             || !slug(&manifest.id)
             || !slug(&manifest.version)
             || !label(&manifest.name)
         {
-            return Err(Error::Validation(
+            return Err(ServiceError::Validation(
                 "Check the extension ID, name, version and format version",
             ));
         }
@@ -109,7 +100,7 @@ impl Package {
                 || !label(&page.title)
                 || !html(&page.entry)
             {
-                return Err(Error::Validation(
+                return Err(ServiceError::Validation(
                     "Invalid page, duplicate ID or missing HTML entry",
                 ));
             }
@@ -125,7 +116,7 @@ impl Package {
                 Slot::Card { title, entry } => label(title) && html(entry),
             };
             if !valid {
-                return Err(Error::Validation(
+                return Err(ServiceError::Validation(
                     "Invalid slot, duplicate link or missing page",
                 ));
             }
@@ -149,9 +140,23 @@ pub fn mime(path: &str) -> Option<&'static str> {
     })
 }
 
+fn label(value: &str) -> bool {
+    !value.trim().is_empty()
+        && value.encode_utf16().count() <= 80
+        && !value.chars().any(char::is_control)
+}
+
+fn slug(value: &str) -> bool {
+    label(value)
+        && !value.starts_with(['-', '.'])
+        && value
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"-.".contains(&c))
+}
+
 // Inspect the ZIP32 directory before the ZIP reader allocates per-entry state.
 // The reader coalesces duplicate names, so also compare its count with the original.
-fn archive(bytes: &[u8]) -> Result<ZipArchive<Cursor<&[u8]>>, Error> {
+fn archive(bytes: &[u8]) -> Result<ZipArchive<Cursor<&[u8]>>, ServiceError> {
     if bytes.len() > MAX_BYTES {
         return Err(INVALID_ZIP);
     }
@@ -171,7 +176,7 @@ fn archive(bytes: &[u8]) -> Result<ZipArchive<Cursor<&[u8]>>, Error> {
         || long(12) > 512_000
         || long(16) + long(12) != pos as u64
     {
-        return Err(Error::Validation(
+        return Err(ServiceError::Validation(
             "Use a single ZIP32 package with up to 512 entries",
         ));
     }
@@ -181,14 +186,14 @@ fn archive(bytes: &[u8]) -> Result<ZipArchive<Cursor<&[u8]>>, Error> {
         || zip.central_directory_start() != long(16)
         || zip.zip64_comment().is_some()
     {
-        return Err(Error::Validation(
+        return Err(ServiceError::Validation(
             "Duplicate files or invalid ZIP directory",
         ));
     }
     Ok(zip)
 }
 
-fn unpack(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, Error> {
+fn unpack(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, ServiceError> {
     let mut zip = archive(bytes)?;
     let mut files = BTreeMap::new();
     let mut remaining = MAX_BYTES;
@@ -209,7 +214,7 @@ fn unpack(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, Error> {
                         .all(|c| c.is_ascii_alphanumeric() || b"_-.".contains(&c))
             })
         {
-            return Err(Error::Validation(
+            return Err(ServiceError::Validation(
                 "Use simple relative paths and regular, unencrypted files",
             ));
         }
@@ -224,11 +229,13 @@ fn unpack(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, Error> {
         } else if path.starts_with("dist/") && mime(path).is_some() {
             remaining
         } else {
-            return Err(Error::Validation("Unexpected file in extension package"));
+            return Err(ServiceError::Validation(
+                "Unexpected file in extension package",
+            ));
         };
         let size = file.size();
         if size > max as u64 {
-            return Err(Error::Validation(
+            return Err(ServiceError::Validation(
                 "Manifest exceeds 32 KiB or expanded package exceeds 10 MB",
             ));
         }

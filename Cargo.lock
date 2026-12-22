@@ -307,6 +307,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "check-conventions"
+version = "0.1.0"
+dependencies = [
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "chrono"
 version = "0.4.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3000,6 +3007,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "hex",
+ "ipnet",
  "lettre",
  "multer",
  "num-bigint",

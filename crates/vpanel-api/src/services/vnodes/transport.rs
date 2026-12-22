@@ -1,7 +1,7 @@
 use super::{VNodeService, token_context};
 use crate::{
     db::vnodes::credentials,
-    services::context::{Error, validation::private_address},
+    services::context::{ServiceError, validation::private_address},
 };
 use reqwest::{Client, Method, Response, StatusCode, redirect::Policy};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -38,9 +38,9 @@ pub enum Failure {
 }
 
 #[derive(Deserialize)]
-pub(super) struct Envelope<T> {
+pub(in crate::services) struct Envelope<T> {
     status: u16,
-    pub(super) data: Option<T>,
+    pub(in crate::services) data: Option<T>,
 }
 
 pub struct Connection {
@@ -50,16 +50,19 @@ pub struct Connection {
 }
 
 impl VNodeService {
-    pub(super) async fn credentials(&self, id: i64) -> Result<credentials::Credentials, Error> {
-        credentials::get(self.context.pool(), id)
+    pub(in crate::services) async fn credentials(
+        &self,
+        id: i64,
+    ) -> Result<credentials::Credentials, ServiceError> {
+        credentials::get_vnode_credentials(self.context.pool(), id)
             .await?
-            .ok_or(Error::NotFound("vNode not found"))
+            .ok_or(ServiceError::NotFound("vNode not found"))
     }
 
-    pub(super) async fn connect(
+    pub(in crate::services) async fn connect(
         &self,
         row: &credentials::Credentials,
-    ) -> Result<Connection, Error> {
+    ) -> Result<Connection, ServiceError> {
         let context = token_context(row.id, &row.endpoint);
         let token = self
             .encryption
@@ -79,7 +82,7 @@ impl VNodeService {
 }
 
 impl Connection {
-    pub(super) fn request(
+    pub(in crate::services) fn request(
         &self,
         method: Method,
         path: &str,
@@ -107,7 +110,10 @@ impl Connection {
         envelope.data.ok_or(Failure::InvalidResponse)
     }
 
-    pub(super) async fn network_read<T: DeserializeOwned>(&self, path: &str) -> Result<T, Error> {
+    pub(in crate::services) async fn network_read<T: DeserializeOwned>(
+        &self,
+        path: &str,
+    ) -> Result<T, ServiceError> {
         let response = self
             .network_request(Method::GET, path, None, StatusCode::OK)
             .await?;
@@ -120,16 +126,18 @@ impl Connection {
         path: &str,
         input: &impl Serialize,
         replace: bool,
-    ) -> Result<T, Error> {
+    ) -> Result<T, ServiceError> {
         let (method, expected) = if replace {
             (Method::PUT, StatusCode::OK)
         } else {
             (Method::POST, StatusCode::CREATED)
         };
-        let body =
-            serde_json::to_vec(input).map_err(|_| Error::Validation("Invalid network settings"))?;
+        let body = serde_json::to_vec(input)
+            .map_err(|_| ServiceError::Validation("Invalid network settings"))?;
         if body.len() > 64 * 1024 {
-            return Err(Error::Validation("Encoded network settings exceed 64 KiB"));
+            return Err(ServiceError::Validation(
+                "Encoded network settings exceed 64 KiB",
+            ));
         }
         let response = self
             .network_request(method, path, Some(body), expected)
@@ -140,7 +148,7 @@ impl Connection {
         envelope.data.ok_or_else(|| Failure::Unconfirmed.into())
     }
 
-    pub(super) async fn reconcile(&self) -> Result<(), Error> {
+    pub(super) async fn reconcile(&self) -> Result<(), ServiceError> {
         self.network_request(
             Method::POST,
             "/networking/reconcile",
@@ -151,10 +159,30 @@ impl Connection {
         Ok(())
     }
 
-    pub(super) async fn delete_network_resource(&self, path: &str) -> Result<(), Error> {
+    pub(super) async fn delete_network_resource(&self, path: &str) -> Result<(), ServiceError> {
         self.network_request(Method::DELETE, path, None, StatusCode::NO_CONTENT)
             .await?;
         Ok(())
+    }
+
+    pub(in crate::services) async fn decode<T: DeserializeOwned>(
+        mut response: Response,
+        expected: StatusCode,
+    ) -> Result<Envelope<T>, Failure> {
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
+            if bytes.len() + chunk.len() > MAX_BODY {
+                return Err(Failure::InvalidResponse);
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+
+        let envelope: Envelope<T> =
+            serde_json::from_slice(&bytes).map_err(|_| Failure::InvalidResponse)?;
+        if envelope.status != expected.as_u16() {
+            return Err(Failure::InvalidResponse);
+        }
+        Ok(envelope)
     }
 
     async fn network_request(
@@ -163,7 +191,7 @@ impl Connection {
         path: &str,
         body: Option<Vec<u8>>,
         expected: StatusCode,
-    ) -> Result<Response, Error> {
+    ) -> Result<Response, ServiceError> {
         let token = std::str::from_utf8(&self.token).map_err(|_| Failure::Unauthorized)?;
         let reading = method == Method::GET;
         let deleting = method == Method::DELETE;
@@ -188,8 +216,8 @@ impl Connection {
         })?;
         match response.status() {
             status if status == expected => Ok(response),
-            StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY => Err(Error::Validation(
-                match path.trim_start_matches('/').split('/').next() {
+            StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY => Err(
+                ServiceError::Validation(match path.trim_start_matches('/').split('/').next() {
                     Some("ip-pools") => {
                         "Check that addresses belong to the bridge subnet, exclude DHCP and match the NAT policy"
                     }
@@ -199,19 +227,19 @@ impl Connection {
                     _ => {
                         "Check the bridge CIDRs, DHCP ranges, DNS settings and blocked destinations"
                     }
-                },
-            )),
+                }),
+            ),
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(Failure::Unauthorized.into()),
-            StatusCode::NOT_FOUND => Err(Error::NotFound(
+            StatusCode::NOT_FOUND => Err(ServiceError::NotFound(
                 "vNode could not find the requested network or route",
             )),
-            StatusCode::CONFLICT if deleting => Err(Error::Conflict(
+            StatusCode::CONFLICT if deleting => Err(ServiceError::Conflict(
                 "This resource is in use, adopted or no longer managed. Check its dependencies before deleting it.",
             )),
-            StatusCode::CONFLICT if expected == StatusCode::OK => Err(Error::Conflict(
+            StatusCode::CONFLICT if expected == StatusCode::OK => Err(ServiceError::Conflict(
                 "Check for dependent interfaces, allocations, conflicting ranges or an adopted bridge.",
             )),
-            StatusCode::CONFLICT => Err(Error::Conflict(
+            StatusCode::CONFLICT => Err(ServiceError::Conflict(
                 "The name, range or network configuration conflicts with existing vNode resources",
             )),
             StatusCode::GATEWAY_TIMEOUT | StatusCode::REQUEST_TIMEOUT => Err(if reading {
@@ -242,26 +270,6 @@ impl Connection {
         }
 
         Self::decode(response, StatusCode::OK).await
-    }
-
-    pub(super) async fn decode<T: DeserializeOwned>(
-        mut response: Response,
-        expected: StatusCode,
-    ) -> Result<Envelope<T>, Failure> {
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
-            if bytes.len() + chunk.len() > MAX_BODY {
-                return Err(Failure::InvalidResponse);
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-
-        let envelope: Envelope<T> =
-            serde_json::from_slice(&bytes).map_err(|_| Failure::InvalidResponse)?;
-        if envelope.status != expected.as_u16() {
-            return Err(Failure::InvalidResponse);
-        }
-        Ok(envelope)
     }
 }
 

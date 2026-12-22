@@ -31,14 +31,17 @@ pub async fn monitoring_target(
     .await
 }
 
-pub async fn get(pool: &PgPool, id: i64) -> Result<Option<Credentials>, sqlx::Error> {
+pub async fn get_vnode_credentials(
+    pool: &PgPool,
+    id: i64,
+) -> Result<Option<Credentials>, sqlx::Error> {
     sqlx::query_as("SELECT id, endpoint, api_token_encrypted FROM vnodes WHERE id = $1")
         .bind(id)
         .fetch_optional(pool)
         .await
 }
 
-pub async fn lock(
+pub async fn lock_vnode_credentials(
     transaction: &mut Transaction<'_>,
     id: i64,
 ) -> Result<Option<Credentials>, sqlx::Error> {
@@ -48,7 +51,7 @@ pub async fn lock(
         .await
 }
 
-pub async fn ids(pool: &PgPool, after: Option<i64>) -> Result<Vec<i64>, sqlx::Error> {
+pub async fn list_vnode_ids(pool: &PgPool, after: Option<i64>) -> Result<Vec<i64>, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT id FROM vnodes WHERE $1::bigint IS NULL OR id > $1 ORDER BY id LIMIT 100",
     )
@@ -57,7 +60,10 @@ pub async fn ids(pool: &PgPool, after: Option<i64>) -> Result<Vec<i64>, sqlx::Er
     .await
 }
 
-pub async fn batch(pool: &PgPool, after: Option<i64>) -> Result<Vec<Credentials>, sqlx::Error> {
+pub async fn list_vnode_credentials(
+    pool: &PgPool,
+    after: Option<i64>,
+) -> Result<Vec<Credentials>, sqlx::Error> {
     sqlx::query_as(
         "SELECT id, endpoint, api_token_encrypted FROM vnodes
          WHERE $1::bigint IS NULL OR id > $1 ORDER BY id LIMIT 100",

@@ -7,8 +7,9 @@ use crate::{
         vnodes::aliases::Aliases,
     },
     services::{
-        context::Error,
-        vnodes::{VNodeService, instances::valid_id, transport::Connection},
+        context::ServiceError,
+        instances::is_valid_remote_id,
+        vnodes::{VNodeService, transport::Connection},
     },
 };
 use futures_util::{StreamExt, stream};
@@ -96,33 +97,6 @@ impl GuestNetwork {
     }
 }
 
-async fn read_guest(
-    node: &Connection,
-    row: instances::Registration,
-    deadline: Instant,
-    aliases: &Aliases,
-    names: &Names,
-) -> Guest {
-    let mut networking: Option<GuestNetwork> =
-        if valid_id(&row.remote_id) && Instant::now() < deadline {
-            let path = format!("/instances/{}/networking", row.remote_id);
-            timeout_at(deadline, node.network_read(&path))
-                .await
-                .ok()
-                .and_then(Result::ok)
-        } else {
-            None
-        };
-    if let Some(network) = &mut networking {
-        network.apply_metadata(row.id, aliases, names);
-    }
-    Guest {
-        id: row.id.to_string(),
-        name: row.name,
-        networking,
-    }
-}
-
 impl VNodeService {
     pub async fn network_view(
         &self,
@@ -130,7 +104,7 @@ impl VNodeService {
         instance: i64,
         mut data: serde_json::Value,
         customer: bool,
-    ) -> Result<serde_json::Value, Error> {
+    ) -> Result<serde_json::Value, ServiceError> {
         use crate::services::vnodes::transport::Failure;
         use serde_json::{Value, json};
 
@@ -138,8 +112,9 @@ impl VNodeService {
             let mut network: GuestNetwork =
                 serde_json::from_value(data).map_err(|_| Failure::InvalidResponse)?;
             if !network.ports.is_empty() {
-                let aliases = self.allocation_aliases(node).await?;
-                let names = preferences::names(self.context.pool(), &[instance]).await?;
+                let aliases = self.list_allocation_aliases(node).await?;
+                let names =
+                    preferences::list_allocation_names(self.context.pool(), &[instance]).await?;
                 network.apply_metadata(instance, &aliases, &names);
             }
             data = json!(network);
@@ -157,8 +132,9 @@ impl VNodeService {
         if let Some(ports) = data["ports"].as_array_mut()
             && !ports.is_empty()
         {
-            let aliases = self.allocation_aliases(node).await?;
-            let names = preferences::names(self.context.pool(), &[instance]).await?;
+            let aliases = self.list_allocation_aliases(node).await?;
+            let names =
+                preferences::list_allocation_names(self.context.pool(), &[instance]).await?;
             for item in ports {
                 let name = item["device_key"]
                     .as_str()
@@ -176,25 +152,30 @@ impl VNodeService {
         Ok(data)
     }
 
-    pub async fn allocations(
+    pub async fn list_allocations(
         &self,
         id: i64,
         before: Option<i64>,
         limit: i64,
-    ) -> Result<AllocationPage, Error> {
-        let _permit = self.monitor.slots.try_acquire().map_err(|_| Error::Busy)?;
+    ) -> Result<AllocationPage, ServiceError> {
+        let _permit = self
+            .monitor
+            .slots
+            .try_acquire()
+            .map_err(|_| ServiceError::Busy)?;
         let node = self.connect(&self.credentials(id).await?).await?;
         let mut rows =
-            instances::registration_page(self.context.pool(), id, before, limit + 1).await?;
+            instances::list_instance_registrations(self.context.pool(), id, before, limit + 1)
+                .await?;
         let more = rows.len() > limit as usize;
         rows.truncate(limit as usize);
         let next_cursor = rows.last().filter(|_| more).map(|row| row.id.to_string());
 
         // vNode reports assignments per guest. Bound the total wait and load,
         // preserving partial results when one guest cannot be inspected.
-        let aliases = self.allocation_aliases(id).await?;
+        let aliases = self.list_allocation_aliases(id).await?;
         let ids = rows.iter().map(|row| row.id).collect::<Vec<_>>();
-        let names = preferences::names(self.context.pool(), &ids).await?;
+        let names = preferences::list_allocation_names(self.context.pool(), &ids).await?;
         let deadline = Instant::now() + Duration::from_secs(12);
         let instances = stream::iter(rows)
             .map(|row| read_guest(&node, row, deadline, &aliases, &names))
@@ -206,5 +187,32 @@ impl VNodeService {
             instances,
             next_cursor,
         })
+    }
+}
+
+async fn read_guest(
+    node: &Connection,
+    row: instances::Registration,
+    deadline: Instant,
+    aliases: &Aliases,
+    names: &Names,
+) -> Guest {
+    let mut networking: Option<GuestNetwork> =
+        if is_valid_remote_id(&row.remote_id) && Instant::now() < deadline {
+            let path = format!("/instances/{}/networking", row.remote_id);
+            timeout_at(deadline, node.network_read(&path))
+                .await
+                .ok()
+                .and_then(Result::ok)
+        } else {
+            None
+        };
+    if let Some(network) = &mut networking {
+        network.apply_metadata(row.id, aliases, names);
+    }
+    Guest {
+        id: row.id.to_string(),
+        name: row.name,
+        networking,
     }
 }

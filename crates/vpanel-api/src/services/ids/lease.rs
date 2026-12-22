@@ -5,7 +5,9 @@ use std::time::{Duration, Instant};
 use tokio::{sync::watch, task::JoinHandle, time::timeout};
 
 const LEASE_DURATION: Duration = Duration::from_secs(60);
+
 const QUERY_TIMEOUT: Duration = Duration::from_secs(5);
+
 const REFRESH_INTERVAL: Duration = Duration::from_secs(20);
 
 /// Owns the heartbeat. Dropping it immediately disables all generator clones.
@@ -22,7 +24,7 @@ impl WorkerLease {
     pub(super) async fn acquire(pool: PgPool) -> Result<(IdService, Self), IdError> {
         // 1. Claim a worker. Start the deadline before the query to include latency.
         let started = Instant::now();
-        let claim = timeout(QUERY_TIMEOUT, worker_ids::acquire(&pool))
+        let claim = timeout(QUERY_TIMEOUT, worker_ids::acquire_worker_id(&pool))
             .await
             .map_err(|_| IdError::Timeout)??;
 
@@ -90,7 +92,7 @@ impl WorkerLease {
 
         timeout(
             QUERY_TIMEOUT,
-            worker_ids::release(&self.pool, self.worker_id, &self.owner_id),
+            worker_ids::release_worker_id(&self.pool, self.worker_id, &self.owner_id),
         )
         .await
         .map_err(|_| IdError::Timeout)??;
@@ -136,9 +138,12 @@ async fn renew(
     owner_id: &str,
 ) -> Result<(), IdError> {
     let started = Instant::now();
-    let reservation = timeout(QUERY_TIMEOUT, worker_ids::renew(pool, worker_id, owner_id))
-        .await
-        .map_err(|_| IdError::Timeout)??;
+    let reservation = timeout(
+        QUERY_TIMEOUT,
+        worker_ids::renew_worker_id(pool, worker_id, owner_id),
+    )
+    .await
+    .map_err(|_| IdError::Timeout)??;
 
     let reserved_until_ms = reservation.ok_or(IdError::LeaseLost)?;
 

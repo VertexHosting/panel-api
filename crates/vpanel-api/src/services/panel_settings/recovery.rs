@@ -1,7 +1,7 @@
 use crate::{
     config::mail,
     db::{audit, panel_settings},
-    error::{Error, Result},
+    error::{AppError, Result},
     services::ids::IdService,
 };
 use serde_json::json;
@@ -9,24 +9,26 @@ use sqlx::PgPool;
 
 /// Local recovery when the configured browser origin is no longer reachable.
 pub async fn set_frontend_url(pool: &PgPool, ids: &IdService, value: &str) -> Result<()> {
-    let url = mail::frontend(value).map_err(Error::Configuration)?;
-    let mut tx = pool.begin().await.map_err(Error::Database)?;
-    let mut settings = panel_settings::current(&mut *tx)
+    let url = mail::frontend(value).map_err(AppError::Configuration)?;
+    let mut tx = pool.begin().await.map_err(AppError::Database)?;
+    let mut settings = panel_settings::get_panel_settings(&mut *tx)
         .await
-        .map_err(Error::Database)?;
+        .map_err(AppError::Database)?;
     crate::services::extensions::hosting::check_separation(
         &url,
         settings.extension_origin.as_deref(),
     )
-    .map_err(Error::Configuration)?;
+    .map_err(AppError::Configuration)?;
     settings.frontend_url = url.to_string();
 
-    panel_settings::update(&mut tx, &settings)
+    panel_settings::update_panel_settings(&mut tx, &settings)
         .await
-        .map_err(Error::Database)?
-        .ok_or(Error::Configuration("Settings changed. Retry the command."))?;
+        .map_err(AppError::Database)?
+        .ok_or(AppError::Configuration(
+            "Settings changed. Retry the command.",
+        ))?;
 
-    audit::record(
+    audit::record_audit_event(
         &mut tx,
         audit::Event {
             id: ids.next()?,
@@ -43,8 +45,8 @@ pub async fn set_frontend_url(pool: &PgPool, ids: &IdService, value: &str) -> Re
         },
     )
     .await
-    .map_err(Error::Database)?;
-    tx.commit().await.map_err(Error::Database)?;
+    .map_err(AppError::Database)?;
+    tx.commit().await.map_err(AppError::Database)?;
 
     tracing::info!("Frontend URL updated");
     Ok(())

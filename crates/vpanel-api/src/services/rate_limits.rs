@@ -1,4 +1,4 @@
-use crate::{db, security::tokens, services::error::Error};
+use crate::{db, security::tokens, services::auth::AuthError};
 use sqlx::PgPool;
 
 #[derive(Clone)]
@@ -17,12 +17,13 @@ impl RateLimitService {
         identity: &str,
         maximum: i32,
         window_seconds: i32,
-    ) -> Result<(), Error> {
+    ) -> Result<(), AuthError> {
         let key = tokens::digest(format!("{scope}\0{identity}").as_bytes());
-        let allowed = db::rate_limits::consume(&self.pool, &key, maximum, window_seconds).await?;
+        let allowed =
+            db::rate_limits::consume_rate_limit(&self.pool, &key, maximum, window_seconds).await?;
 
         if !allowed {
-            return Err(Error::RateLimited);
+            return Err(AuthError::RateLimited);
         }
 
         Ok(())

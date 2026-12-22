@@ -2,7 +2,12 @@ use crate::db::Transaction;
 use sqlx::PgPool;
 use std::collections::HashMap;
 
-pub async fn primary(pool: &PgPool, id: i64) -> Result<Option<String>, sqlx::Error> {
+pub type Names = HashMap<i64, HashMap<String, String>>;
+
+pub async fn get_primary_application(
+    pool: &PgPool,
+    id: i64,
+) -> Result<Option<String>, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT application_id FROM instance_primary_applications WHERE instance_id=$1",
     )
@@ -11,7 +16,11 @@ pub async fn primary(pool: &PgPool, id: i64) -> Result<Option<String>, sqlx::Err
     .await
 }
 
-pub async fn set_primary(tx: &mut Transaction<'_>, id: i64, app: &str) -> Result<(), sqlx::Error> {
+pub async fn set_primary_application(
+    tx: &mut Transaction<'_>,
+    id: i64,
+    app: &str,
+) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO instance_primary_applications (instance_id, application_id)
          VALUES ($1, $2) ON CONFLICT (instance_id)
@@ -24,9 +33,7 @@ pub async fn set_primary(tx: &mut Transaction<'_>, id: i64, app: &str) -> Result
     Ok(())
 }
 
-pub type Names = HashMap<i64, HashMap<String, String>>;
-
-pub async fn names(pool: &PgPool, ids: &[i64]) -> Result<Names, sqlx::Error> {
+pub async fn list_allocation_names(pool: &PgPool, ids: &[i64]) -> Result<Names, sqlx::Error> {
     let rows = sqlx::query_as::<_, (i64, String, String)>(
         "SELECT instance_id, device_key, display_name
          FROM instance_allocation_names WHERE instance_id = ANY($1)",
@@ -41,7 +48,7 @@ pub async fn names(pool: &PgPool, ids: &[i64]) -> Result<Names, sqlx::Error> {
     Ok(names)
 }
 
-pub async fn rename(
+pub async fn set_allocation_display_name(
     tx: &mut Transaction<'_>,
     id: i64,
     name: &str,

@@ -1,5 +1,5 @@
 use crate::{
-    error::{Error, Result},
+    error::{AppError, Result},
     logging,
     services::ids::{IdError, WorkerLease},
 };
@@ -13,7 +13,7 @@ pub async fn serve(
     lease: &WorkerLease,
     started: Instant,
 ) -> Result<()> {
-    let address = listener.local_addr().map_err(Error::ListenerAddress)?;
+    let address = listener.local_addr().map_err(AppError::ListenerAddress)?;
 
     let lease_loss = lease.wait_for_loss();
     let (shutdown_sender, mut shutdown_receiver) = oneshot::channel();
@@ -43,10 +43,10 @@ pub async fn serve(
         return Err(IdError::LeaseLost.into());
     }
 
-    server_result.map_err(Error::Serve)?;
+    server_result.map_err(AppError::Serve)?;
 
     if let Ok(shutdown_result) = shutdown_receiver.try_recv() {
-        shutdown_result.map_err(Error::Shutdown)?;
+        shutdown_result.map_err(AppError::Shutdown)?;
     }
 
     Ok(())

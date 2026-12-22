@@ -1,11 +1,17 @@
-use super::{Context, Error};
+use super::{Context, EncryptionError};
 
 const MAGIC: &[u8; 4] = b"VPEN";
+
 const VERSION: u8 = 1;
+
 const KEY_ID_END: usize = 9;
+
 pub(super) const NONCE_BYTES: usize = 24;
+
 pub(super) const HEADER_BYTES: usize = KEY_ID_END + NONCE_BYTES;
+
 pub(super) const TAG_BYTES: usize = 16;
+
 pub(super) const MAX_PLAINTEXT_BYTES: usize = 64 * 1024;
 
 pub(super) struct Envelope<'a> {
@@ -15,23 +21,23 @@ pub(super) struct Envelope<'a> {
 }
 
 impl<'a> Envelope<'a> {
-    pub fn parse(bytes: &'a [u8]) -> Result<Self, Error> {
+    pub fn parse(bytes: &'a [u8]) -> Result<Self, EncryptionError> {
         if bytes.len() < HEADER_BYTES + TAG_BYTES
             || bytes.len() > HEADER_BYTES + TAG_BYTES + MAX_PLAINTEXT_BYTES
             || bytes.get(..4) != Some(MAGIC.as_slice())
             || bytes.get(4) != Some(&VERSION)
         {
-            return Err(Error::Malformed);
+            return Err(EncryptionError::Malformed);
         }
 
         let key_id = u32::from_be_bytes(
             bytes[5..KEY_ID_END]
                 .try_into()
-                .map_err(|_| Error::Malformed)?,
+                .map_err(|_| EncryptionError::Malformed)?,
         );
         let nonce = bytes[KEY_ID_END..HEADER_BYTES]
             .try_into()
-            .map_err(|_| Error::Malformed)?;
+            .map_err(|_| EncryptionError::Malformed)?;
 
         Ok(Self {
             key_id,

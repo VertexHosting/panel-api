@@ -4,7 +4,7 @@ use sqlx::PgPool;
 use vertex_theme::Theme;
 
 #[derive(sqlx::FromRow, Serialize)]
-pub struct Summary {
+pub struct ThemeSummary {
     pub id: String,
     pub name: String,
     pub author: String,
@@ -15,18 +15,18 @@ pub struct Summary {
 }
 
 #[derive(sqlx::FromRow)]
-pub struct File {
+pub struct ThemeFile {
     pub filename: String,
     pub package: Vec<u8>,
 }
 
 #[derive(sqlx::FromRow)]
-pub struct Asset {
+pub struct ThemeAsset {
     pub mime: String,
     pub content: Vec<u8>,
 }
 
-pub async fn list(pool: &PgPool) -> Result<Vec<Summary>, sqlx::Error> {
+pub async fn list_themes(pool: &PgPool) -> Result<Vec<ThemeSummary>, sqlx::Error> {
     sqlx::query_as(
         "SELECT t.id::text, name, author, version, appearance, octet_length(package) AS size_bytes,
             EXISTS (SELECT FROM theme_assets WHERE theme_id = t.id AND path = 'preview.png') AS thumbnail
@@ -34,7 +34,7 @@ pub async fn list(pool: &PgPool) -> Result<Vec<Summary>, sqlx::Error> {
     ).fetch_all(pool).await
 }
 
-pub async fn insert(
+pub async fn insert_theme(
     tx: &mut Transaction<'_>,
     id: i64,
     filename: &str,
@@ -60,33 +60,14 @@ pub async fn insert(
     insert_assets(tx, id, theme).await
 }
 
-async fn insert_assets(
-    tx: &mut Transaction<'_>,
-    id: i64,
-    theme: &Theme,
-) -> Result<(), sqlx::Error> {
-    for (path, asset) in &theme.assets {
-        sqlx::query(
-            "INSERT INTO theme_assets (theme_id, path, mime, content) VALUES ($1, $2, $3, $4)",
-        )
-        .bind(id)
-        .bind(path)
-        .bind(asset.mime)
-        .bind(&asset.bytes)
-        .execute(&mut **tx)
-        .await?;
-    }
-    Ok(())
-}
-
-pub async fn in_use(pool: &PgPool, id: i64) -> Result<bool, sqlx::Error> {
+pub async fn theme_in_use(pool: &PgPool, id: i64) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar("SELECT EXISTS(SELECT FROM vpanel_config WHERE theme_id = $1)")
         .bind(id)
         .fetch_one(pool)
         .await
 }
 
-pub async fn replace(
+pub async fn replace_theme(
     tx: &mut Transaction<'_>,
     id: i64,
     expected: &str,
@@ -133,7 +114,7 @@ pub async fn replace(
     Ok(true)
 }
 
-pub async fn file(pool: &PgPool, id: i64) -> Result<Option<File>, sqlx::Error> {
+pub async fn get_theme_file(pool: &PgPool, id: i64) -> Result<Option<ThemeFile>, sqlx::Error> {
     sqlx::query_as("SELECT filename, package FROM themes WHERE id = $1")
         .bind(id)
         .fetch_optional(pool)
@@ -141,7 +122,7 @@ pub async fn file(pool: &PgPool, id: i64) -> Result<Option<File>, sqlx::Error> {
 }
 
 // Public theme URLs stop working as soon as the preset is unpublished.
-pub async fn stylesheet(pool: &PgPool, id: i64) -> Result<Option<String>, sqlx::Error> {
+pub async fn get_theme_stylesheet(pool: &PgPool, id: i64) -> Result<Option<String>, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT stylesheet FROM themes t JOIN vpanel_config p ON t.id = p.theme_id
          WHERE t.id = $1 AND p.active",
@@ -151,7 +132,11 @@ pub async fn stylesheet(pool: &PgPool, id: i64) -> Result<Option<String>, sqlx::
     .await
 }
 
-pub async fn asset(pool: &PgPool, id: i64, path: &str) -> Result<Option<Asset>, sqlx::Error> {
+pub async fn get_theme_asset(
+    pool: &PgPool,
+    id: i64,
+    path: &str,
+) -> Result<Option<ThemeAsset>, sqlx::Error> {
     sqlx::query_as(
         "SELECT mime, content FROM theme_assets a JOIN vpanel_config p ON a.theme_id = p.theme_id
          WHERE a.theme_id = $1 AND a.path = $2 AND p.active",
@@ -162,18 +147,18 @@ pub async fn asset(pool: &PgPool, id: i64, path: &str) -> Result<Option<Asset>, 
     .await
 }
 
-pub async fn preview(pool: &PgPool, id: i64) -> Result<Option<String>, sqlx::Error> {
+pub async fn preview_theme(pool: &PgPool, id: i64) -> Result<Option<String>, sqlx::Error> {
     sqlx::query_scalar("SELECT stylesheet FROM themes WHERE id = $1")
         .bind(id)
         .fetch_optional(pool)
         .await
 }
 
-pub async fn preview_asset(
+pub async fn get_theme_preview_asset(
     pool: &PgPool,
     id: i64,
     path: &str,
-) -> Result<Option<Asset>, sqlx::Error> {
+) -> Result<Option<ThemeAsset>, sqlx::Error> {
     sqlx::query_as("SELECT mime, content FROM theme_assets WHERE theme_id = $1 AND path = $2")
         .bind(id)
         .bind(path)
@@ -181,14 +166,17 @@ pub async fn preview_asset(
         .await
 }
 
-pub async fn delete(tx: &mut Transaction<'_>, id: i64) -> Result<Option<String>, sqlx::Error> {
+pub async fn delete_theme(
+    tx: &mut Transaction<'_>,
+    id: i64,
+) -> Result<Option<String>, sqlx::Error> {
     sqlx::query_scalar("DELETE FROM themes WHERE id = $1 RETURNING name")
         .bind(id)
         .fetch_optional(&mut **tx)
         .await
 }
 
-pub async fn appearance(
+pub async fn get_appearance(
     tx: &mut Transaction<'_>,
     id: i64,
 ) -> Result<Option<Appearance>, sqlx::Error> {
@@ -196,4 +184,23 @@ pub async fn appearance(
         .bind(id)
         .fetch_optional(&mut **tx)
         .await
+}
+
+async fn insert_assets(
+    tx: &mut Transaction<'_>,
+    id: i64,
+    theme: &Theme,
+) -> Result<(), sqlx::Error> {
+    for (path, asset) in &theme.assets {
+        sqlx::query(
+            "INSERT INTO theme_assets (theme_id, path, mime, content) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(id)
+        .bind(path)
+        .bind(asset.mime)
+        .bind(&asset.bytes)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
 }

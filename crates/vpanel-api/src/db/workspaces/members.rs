@@ -35,7 +35,7 @@ pub struct Override {
     pub denied: String,
 }
 
-pub async fn list<'e>(
+pub async fn list_workspace_members<'e>(
     executor: impl Executor<'e, Database = Postgres>,
     workspace: i64,
 ) -> Result<Vec<Member>, sqlx::Error> {
@@ -51,7 +51,10 @@ pub async fn list<'e>(
     .await
 }
 
-pub async fn invitations(pool: &PgPool, user: i64) -> Result<Vec<Invitation>, sqlx::Error> {
+pub async fn list_workspace_invitations(
+    pool: &PgPool,
+    user: i64,
+) -> Result<Vec<Invitation>, sqlx::Error> {
     sqlx::query_as(
         "SELECT m.id::text, m.workspace_id::text, w.name, u.username AS owner, u.name AS owner_name,
                 sender.username AS inviter, sender.name AS inviter_name,
@@ -68,7 +71,7 @@ pub async fn invitations(pool: &PgPool, user: i64) -> Result<Vec<Invitation>, sq
     .await
 }
 
-pub async fn resolve(
+pub async fn find_workspace_invitee(
     tx: &mut Transaction<'_>,
     identifier: &str,
 ) -> Result<Option<i64>, sqlx::Error> {
@@ -81,7 +84,7 @@ pub async fn resolve(
     .await
 }
 
-pub async fn invite(
+pub async fn invite_workspace_member(
     tx: &mut Transaction<'_>,
     workspace: i64,
     id: i64,
@@ -107,7 +110,7 @@ pub async fn invite(
     Ok(result.rows_affected() == 1)
 }
 
-pub async fn respond(
+pub async fn respond_to_workspace_invitation(
     tx: &mut Transaction<'_>,
     user: i64,
     id: i64,
@@ -127,7 +130,7 @@ pub async fn respond(
         .await
 }
 
-pub async fn set_permissions(
+pub async fn set_workspace_permissions(
     tx: &mut Transaction<'_>,
     workspace: i64,
     user: i64,
@@ -145,7 +148,7 @@ pub async fn set_permissions(
     Ok(())
 }
 
-pub async fn cancel_sent(
+pub async fn cancel_sent_invitations(
     tx: &mut Transaction<'_>,
     workspace: i64,
     user: i64,
@@ -161,7 +164,7 @@ pub async fn cancel_sent(
     Ok(())
 }
 
-pub async fn remove(
+pub async fn remove_workspace_member(
     tx: &mut Transaction<'_>,
     workspace: i64,
     user: i64,
@@ -171,10 +174,10 @@ pub async fn remove(
         .bind(user)
         .execute(&mut **tx)
         .await?;
-    cancel_sent(tx, workspace, user).await
+    cancel_sent_invitations(tx, workspace, user).await
 }
 
-pub async fn overrides<'e>(
+pub async fn list_instance_overrides<'e>(
     executor: impl Executor<'e, Database = Postgres>,
     workspace: i64,
     user: i64,
@@ -189,7 +192,7 @@ pub async fn overrides<'e>(
     .await
 }
 
-pub async fn set_override(
+pub async fn set_instance_override(
     tx: &mut Transaction<'_>,
     workspace: i64,
     user: i64,
@@ -225,7 +228,7 @@ pub async fn set_override(
     Ok(())
 }
 
-pub async fn visible_overrides(
+pub async fn list_visible_overrides(
     tx: &mut Transaction<'_>,
     workspace: i64,
     viewer: i64,
@@ -243,7 +246,7 @@ pub async fn visible_overrides(
     .await
 }
 
-pub async fn grants(
+pub async fn get_workspace_permissions(
     tx: &mut Transaction<'_>,
     workspace: i64,
     user: i64,

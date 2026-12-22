@@ -7,21 +7,16 @@ use crate::{
     permissions::Permission,
     services::{
         access::Actor,
-        context::{Change, Error, ServiceContext},
+        context::{AuditEvent, ServiceContext, ServiceError},
         sessions::Principal,
     },
 };
 use serde::Deserialize;
 use serde_json::json;
 
-#[derive(Clone)]
-pub struct PanelConfigService {
-    context: ServiceContext,
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Input {
+pub struct ConfigPresetInput {
     name: String,
     panel_name: String,
     registration_enabled: bool,
@@ -30,26 +25,24 @@ pub struct Input {
     theme_id: Option<Option<String>>,
 }
 
-// Omitted fields from older clients preserve the existing theme. Explicit null clears it.
-fn theme_selection<'de, D: serde::Deserializer<'de>>(
-    de: D,
-) -> Result<Option<Option<String>>, D::Error> {
-    Option::<String>::deserialize(de).map(Some)
+pub enum ConfigPresetAction {
+    Update(ConfigPresetInput),
+    Activate,
+    Delete,
 }
 
-fn require_theme_access(actor: &Actor) -> Result<(), Error> {
-    actor.require(Permission::ThemesView)?;
-    actor.require(Permission::ThemesApply)?;
-    Ok(())
+#[derive(Clone)]
+pub struct PanelConfigService {
+    context: ServiceContext,
 }
 
-impl Input {
+impl ConfigPresetInput {
     async fn selection(
         &self,
         tx: &mut Transaction<'_>,
         actor: &Actor,
         preset: Option<&Preset>,
-    ) -> Result<(Appearance, Option<i64>), Error> {
+    ) -> Result<(Appearance, Option<i64>), ServiceError> {
         let existing = preset.and_then(|preset| preset.theme_id.as_deref());
         let selected = self
             .theme_id
@@ -72,18 +65,18 @@ impl Input {
             .parse::<i64>()
             .ok()
             .filter(|id| *id > 0)
-            .ok_or(Error::Validation("Invalid theme ID"))?;
-        let base = themes::appearance(tx, id)
+            .ok_or(ServiceError::Validation("Invalid theme ID"))?;
+        let base = themes::get_appearance(tx, id)
             .await?
-            .ok_or(Error::NotFound("Theme not found"))?;
+            .ok_or(ServiceError::NotFound("Theme not found"))?;
         Ok((base, Some(id)))
     }
 
-    fn validate(&self) -> Result<(), Error> {
+    fn validate(&self) -> Result<(), ServiceError> {
         if !(1..=64).contains(&self.name.trim().chars().count())
             || self.name.chars().any(char::is_control)
         {
-            return Err(Error::Validation(
+            return Err(ServiceError::Validation(
                 "Use a preset name between 1 and 64 characters",
             ));
         }
@@ -93,7 +86,7 @@ impl Input {
                 .chars()
                 .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
         {
-            return Err(Error::Validation(
+            return Err(ServiceError::Validation(
                 "Use a panel name between 1 and 48 characters",
             ));
         }
@@ -101,41 +94,40 @@ impl Input {
     }
 }
 
-pub enum Action {
-    Update(Input),
-    Activate,
-    Delete,
-}
-
 impl PanelConfigService {
     pub fn new(context: ServiceContext) -> Self {
         Self { context }
     }
 
-    pub async fn initialize(&self) -> Result<(), Error> {
-        panel_config::initialize(self.context.pool(), self.context.next_id()?).await?;
-        self.current().await?;
+    pub async fn initialize_panel_config(&self) -> Result<(), ServiceError> {
+        panel_config::initialize_panel_config(self.context.pool(), self.context.next_id()?).await?;
+        self.get_panel_config().await?;
         Ok(())
     }
 
-    pub async fn current(&self) -> Result<PublicConfig, Error> {
-        Ok(panel_config::current(self.context.pool()).await?)
+    pub async fn get_panel_config(&self) -> Result<PublicConfig, ServiceError> {
+        Ok(panel_config::get_panel_config(self.context.pool()).await?)
     }
 
-    pub async fn list(&self) -> Result<Vec<Preset>, Error> {
-        Ok(panel_config::list(self.context.pool()).await?)
+    pub async fn list_config_presets(&self) -> Result<Vec<Preset>, ServiceError> {
+        Ok(panel_config::list_config_presets(self.context.pool()).await?)
     }
 
-    pub async fn create(&self, user: &Principal, input: Input) -> Result<String, Error> {
+    pub async fn create_config_preset(
+        &self,
+        user: &Principal,
+        input: ConfigPresetInput,
+    ) -> Result<String, ServiceError> {
         input.validate()?;
         let (mut tx, actor) = self
             .context
-            .begin(user, Permission::PanelConfigCreate)
+            .access
+            .begin_admin_transaction(user, Permission::PanelConfigCreate)
             .await?;
         actor.require(Permission::PanelConfigView)?;
         let (appearance, theme_id) = input.selection(&mut tx, &actor, None).await?;
         let id = self.context.next_id()?;
-        panel_config::create(
+        panel_config::create_config_preset(
             &mut tx,
             id,
             input.name.trim(),
@@ -146,9 +138,9 @@ impl PanelConfigService {
         )
         .await?;
         self.context
-            .record(
+            .record_audit_event(
                 &mut tx,
-                Change {
+                AuditEvent {
                     actor: *user,
                     resource: "panel_config",
                     resource_id: id,
@@ -161,26 +153,35 @@ impl PanelConfigService {
         Ok(id.to_string())
     }
 
-    pub async fn change(&self, user: &Principal, id: i64, action: Action) -> Result<(), Error> {
+    pub async fn change_config_preset(
+        &self,
+        user: &Principal,
+        id: i64,
+        action: ConfigPresetAction,
+    ) -> Result<(), ServiceError> {
         let permission = match action {
-            Action::Update(_) => Permission::PanelConfigUpdate,
-            Action::Activate => Permission::PanelConfigActivate,
-            Action::Delete => Permission::PanelConfigDelete,
+            ConfigPresetAction::Update(_) => Permission::PanelConfigUpdate,
+            ConfigPresetAction::Activate => Permission::PanelConfigActivate,
+            ConfigPresetAction::Delete => Permission::PanelConfigDelete,
         };
-        let (mut tx, actor) = self.context.begin(user, permission).await?;
+        let (mut tx, actor) = self
+            .context
+            .access
+            .begin_admin_transaction(user, permission)
+            .await?;
         actor.require(Permission::PanelConfigView)?;
-        let preset = panel_config::lock(&mut tx, id)
+        let preset = panel_config::lock_config_preset(&mut tx, id)
             .await?
-            .ok_or(Error::NotFound("Preset not found"))?;
+            .ok_or(ServiceError::NotFound("Preset not found"))?;
         let event = match action {
-            Action::Update(input) => {
+            ConfigPresetAction::Update(input) => {
                 if preset.active {
                     actor.require(Permission::PanelConfigActivate)?;
                 }
                 input.validate()?;
                 let (appearance, theme_id) =
                     input.selection(&mut tx, &actor, Some(&preset)).await?;
-                panel_config::update(
+                panel_config::update_config_preset(
                     &mut tx,
                     id,
                     input.name.trim(),
@@ -192,33 +193,36 @@ impl PanelConfigService {
                 .await?;
                 "panel_config.updated"
             }
-            Action::Activate => {
+            ConfigPresetAction::Activate => {
                 if preset.active {
                     return Ok(());
                 }
                 if preset.theme_id.is_some()
-                    || panel_config::current(&mut *tx).await?.theme_id.is_some()
+                    || panel_config::get_panel_config(&mut *tx)
+                        .await?
+                        .theme_id
+                        .is_some()
                 {
                     require_theme_access(&actor)?;
                 }
-                panel_config::activate(&mut tx, id).await?;
+                panel_config::activate_config_preset(&mut tx, id).await?;
                 "panel_config.activated"
             }
-            Action::Delete => {
+            ConfigPresetAction::Delete => {
                 if preset.active {
-                    return Err(Error::Conflict(
+                    return Err(ServiceError::Conflict(
                         "Activate another preset before deleting this one",
                     ));
                 }
-                panel_config::delete(&mut tx, id).await?;
+                panel_config::delete_config_preset(&mut tx, id).await?;
                 "panel_config.deleted"
             }
         };
-        let after = panel_config::lock(&mut tx, id).await?;
+        let after = panel_config::lock_config_preset(&mut tx, id).await?;
         self.context
-            .record(
+            .record_audit_event(
                 &mut tx,
-                Change {
+                AuditEvent {
                     actor: *user,
                     resource: "panel_config",
                     resource_id: id,
@@ -230,4 +234,17 @@ impl PanelConfigService {
         tx.commit().await?;
         Ok(())
     }
+}
+
+// Omitted fields from older clients preserve the existing theme. Explicit null clears it.
+fn theme_selection<'de, D: serde::Deserializer<'de>>(
+    de: D,
+) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(de).map(Some)
+}
+
+fn require_theme_access(actor: &Actor) -> Result<(), ServiceError> {
+    actor.require(Permission::ThemesView)?;
+    actor.require(Permission::ThemesApply)?;
+    Ok(())
 }

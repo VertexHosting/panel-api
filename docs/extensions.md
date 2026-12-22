@@ -98,8 +98,8 @@ Grant `extensions.host` only to administrators trusted to control the site that 
 
 ## Follow the request in Rust
 
-- [Routes](../crates/vpanel-api/src/api/extensions.rs) split admin operations, signed-in launches, backend exchange and the isolated asset listener. [Handlers](../crates/vpanel-api/src/handlers/extensions.rs) bound uploads, parse revisions and set response headers.
+- [Routes](../crates/vpanel-api/src/routes/extensions.rs) split admin operations, signed-in launches, backend exchange and the isolated asset listener. [Handlers](../crates/vpanel-api/src/handlers/extensions.rs) bound uploads, parse revisions and set response headers.
 - [Package::read](../crates/vpanel-api/src/services/extensions/package.rs) validates the archive, manifest, page references, slot targets and assets in memory. The limits are 10,000,000 bytes compressed and expanded, 512 ZIP entries and a 32 KiB manifest. Use relative paths and external JS and CSS.
-- [ExtensionService](../crates/vpanel-api/src/services/extensions/mod.rs) rechecks permissions and records admin edits in the same transaction as the [database changes](../crates/vpanel-api/src/db/extensions.rs). Each successful change invalidates outstanding tickets.
+- [ExtensionService](../crates/vpanel-api/src/services/extensions.rs) rechecks permissions and records admin edits in the same transaction as the [database changes](../crates/vpanel-api/src/db/extensions.rs). Each successful change invalidates outstanding tickets.
 - [Runtime](../crates/vpanel-api/src/services/extensions/runtime.rs) returns visible packages through `GET /me/extensions`. Both `POST /me/extensions/{slug}/launch` and `POST /me/extensions/{slug}/authorize` accept `{"revision":"123","instance_id":"456"}`. Omit the instance on workspace pages. Launch returns the isolated asset base URL. Authorize returns a one-time code for the configured backend. Exchange rechecks the original session and any instance access.
 - [Migration](../db/migrations/20261221000100.001_extensions/up.sql) stores packages, extracted assets, audiences and hashed tickets in PostgreSQL. All replicas can serve the same installation.

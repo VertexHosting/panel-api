@@ -30,6 +30,15 @@ pub enum ApiError {
     #[error("Invalid email or password")]
     InvalidCredentials,
 
+    #[error("Check your email to approve this IP address, then sign in again.")]
+    UnrecognizedIp,
+
+    #[error("Check your latest sign-in email or wait a minute before requesting another one.")]
+    LoginEmailCooldown,
+
+    #[error("Unable to send a sign-in email. Wait a minute and try again.")]
+    MailUnavailable,
+
     #[error("Authentication required")]
     Unauthorized,
 
@@ -75,9 +84,11 @@ impl ApiError {
         match self {
             Self::BadRequest(_) | Self::Blueprint(_) | Self::Theme(_) => StatusCode::BAD_REQUEST,
             Self::Unauthorized | Self::InvalidCredentials => StatusCode::UNAUTHORIZED,
-            Self::Forbidden(_) | Self::InstanceSuspended => StatusCode::FORBIDDEN,
+            Self::Forbidden(_) | Self::InstanceSuspended | Self::UnrecognizedIp => {
+                StatusCode::FORBIDDEN
+            }
             Self::Conflict(_) => StatusCode::CONFLICT,
-            Self::RateLimited => StatusCode::TOO_MANY_REQUESTS,
+            Self::RateLimited | Self::LoginEmailCooldown => StatusCode::TOO_MANY_REQUESTS,
             Self::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
             Self::Node(
@@ -85,7 +96,7 @@ impl ApiError {
                 | crate::services::vnodes::transport::Failure::WriteTimeout,
             ) => StatusCode::GATEWAY_TIMEOUT,
             Self::Node(_) => StatusCode::BAD_GATEWAY,
-            Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+            Self::Unavailable | Self::MailUnavailable => StatusCode::SERVICE_UNAVAILABLE,
             Self::NotFound | Self::SessionNotFound | Self::ResourceNotFound(_) => {
                 StatusCode::NOT_FOUND
             }
@@ -94,24 +105,28 @@ impl ApiError {
     }
 }
 
-impl From<auth::Error> for ApiError {
-    fn from(error: auth::Error) -> Self {
+impl From<auth::AuthError> for ApiError {
+    fn from(error: auth::AuthError) -> Self {
         match error {
-            auth::Error::Access(error) => error.into(),
-            auth::Error::Forbidden(message) => Self::Forbidden(message),
-            auth::Error::Validation(message) => Self::BadRequest(message),
-            auth::Error::InvalidCredentials => Self::InvalidCredentials,
-            auth::Error::Unauthorized => Self::Unauthorized,
-            auth::Error::EmailUnverified => Self::Forbidden("Verify your email before logging in"),
-            auth::Error::AccountUnavailable => Self::Forbidden("The account is unavailable"),
-            auth::Error::Conflict => Self::Conflict("The username or email is already in use"),
-            auth::Error::InvalidToken => {
+            auth::AuthError::Access(error) => error.into(),
+            auth::AuthError::Forbidden(message) => Self::Forbidden(message),
+            auth::AuthError::Validation(message) => Self::BadRequest(message),
+            auth::AuthError::InvalidCredentials => Self::InvalidCredentials,
+            auth::AuthError::UnrecognizedIp => Self::UnrecognizedIp,
+            auth::AuthError::LoginEmailCooldown => Self::LoginEmailCooldown,
+            auth::AuthError::MailUnavailable => Self::MailUnavailable,
+            auth::AuthError::Unauthorized => Self::Unauthorized,
+            auth::AuthError::EmailUnverified => {
+                Self::Forbidden("Verify your email before logging in")
+            }
+            auth::AuthError::AccountUnavailable => Self::Forbidden("The account is unavailable"),
+            auth::AuthError::Conflict => Self::Conflict("The username or email is already in use"),
+            auth::AuthError::InvalidToken => {
                 Self::BadRequest("The verification token is invalid or expired")
             }
-            auth::Error::SessionNotFound => Self::SessionNotFound,
-            auth::Error::RateLimited | auth::Error::Security(security::Error::Busy) => {
-                Self::RateLimited
-            }
+            auth::AuthError::SessionNotFound => Self::SessionNotFound,
+            auth::AuthError::RateLimited
+            | auth::AuthError::Security(security::SecurityError::Busy) => Self::RateLimited,
             error => {
                 tracing::error!(%error, "Authentication operation failed");
                 Self::Internal
@@ -120,15 +135,17 @@ impl From<auth::Error> for ApiError {
     }
 }
 
-impl From<access::Error> for ApiError {
-    fn from(error: access::Error) -> Self {
+impl From<access::AccessError> for ApiError {
+    fn from(error: access::AccessError) -> Self {
         match error {
-            access::Error::Validation(message) => Self::BadRequest(message),
-            access::Error::Forbidden(message) => Self::Forbidden(message),
-            access::Error::NotFound(message) => Self::ResourceNotFound(message),
-            access::Error::Conflict(message) => Self::Conflict(message),
-            access::Error::Unauthorized => Self::Unauthorized,
-            access::Error::Bitfield(_) => Self::BadRequest("Invalid or unknown permission flags"),
+            access::AccessError::Validation(message) => Self::BadRequest(message),
+            access::AccessError::Forbidden(message) => Self::Forbidden(message),
+            access::AccessError::NotFound(message) => Self::ResourceNotFound(message),
+            access::AccessError::Conflict(message) => Self::Conflict(message),
+            access::AccessError::Unauthorized => Self::Unauthorized,
+            access::AccessError::Bitfield(_) => {
+                Self::BadRequest("Invalid or unknown permission flags")
+            }
             error => {
                 tracing::error!(%error, "Access-control operation failed");
                 Self::Internal
@@ -137,17 +154,19 @@ impl From<access::Error> for ApiError {
     }
 }
 
-impl From<context::Error> for ApiError {
-    fn from(error: context::Error) -> Self {
+impl From<context::ServiceError> for ApiError {
+    fn from(error: context::ServiceError) -> Self {
         match error {
-            context::Error::Validation(message) => Self::BadRequest(message),
-            context::Error::NotFound(message) => Self::ResourceNotFound(message),
-            context::Error::Conflict(message) => Self::Conflict(message),
-            context::Error::InstanceSuspended => Self::InstanceSuspended,
-            context::Error::Busy => Self::Unavailable,
-            context::Error::Remote(error) => Self::Node(error),
-            context::Error::Access(error) => Self::from(error),
-            context::Error::Dns(_) | context::Error::DnsTimeout(_) => Self::Unavailable,
+            context::ServiceError::Validation(message) => Self::BadRequest(message),
+            context::ServiceError::NotFound(message) => Self::ResourceNotFound(message),
+            context::ServiceError::Conflict(message) => Self::Conflict(message),
+            context::ServiceError::InstanceSuspended => Self::InstanceSuspended,
+            context::ServiceError::Busy => Self::Unavailable,
+            context::ServiceError::Remote(error) => Self::Node(error),
+            context::ServiceError::Access(error) => Self::from(error),
+            context::ServiceError::Dns(_) | context::ServiceError::DnsTimeout(_) => {
+                Self::Unavailable
+            }
             error => {
                 tracing::error!(%error, "Service operation failed");
                 Self::Internal
@@ -161,7 +180,12 @@ impl IntoResponse for ApiError {
         let status = self.status();
         let data = ErrorData {
             message: self.to_string(),
-            reason: matches!(self, Self::InstanceSuspended).then_some("instance_suspended"),
+            reason: match self {
+                Self::InstanceSuspended => Some("instance_suspended"),
+                Self::UnrecognizedIp => Some("unrecognized_ip"),
+                Self::LoginEmailCooldown => Some("login_email_cooldown"),
+                _ => None,
+            },
         };
         let mut response = ApiResponse::new(status, data).into_response();
 

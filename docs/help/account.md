@@ -2,6 +2,14 @@
 
 Use the account menu in the upper right to change your details or sign out a device.
 
+## Review a sign-in
+
+When you sign in from a new IP address, check your email. If you started the sign-in, open the latest link, review the address and choose **Approve IP address**. Then sign in again on the original device. You can open the link on your phone.
+
+Links expire after one hour. If the email never arrives, check spam and try signing in again after a minute. vPanel remembers an approved address until 30 days after your last sign-in from it. Changing networks or using a VPN may prompt another check.
+
+If you didn't try to sign in, leave the address unapproved and reset your password immediately.
+
 ## Change your name or email
 
 1. Open **Account settings** and choose [Profile](/profile). Your name is the label other people see. Your username can also be used for invitations.

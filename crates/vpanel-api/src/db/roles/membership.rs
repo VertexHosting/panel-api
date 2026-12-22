@@ -11,7 +11,7 @@ pub struct Member {
     pub assigned_at: DateTime<Utc>,
 }
 
-pub async fn assign(
+pub async fn assign_role(
     transaction: &mut Transaction<'_>,
     user_id: i64,
     role_id: i64,
@@ -32,7 +32,7 @@ pub async fn assign(
     Ok(result.rows_affected() == 1)
 }
 
-pub async fn revoke(
+pub async fn revoke_role(
     transaction: &mut Transaction<'_>,
     user_id: i64,
     role_id: i64,
@@ -46,7 +46,7 @@ pub async fn revoke(
     Ok(result.rows_affected() == 1)
 }
 
-pub async fn list(
+pub async fn list_role_members(
     pool: &PgPool,
     role_id: i64,
     before: Option<i64>,
@@ -72,7 +72,7 @@ pub async fn list(
     .await
 }
 
-pub async fn everyone(
+pub async fn list_everyone_members(
     pool: &PgPool,
     before: Option<i64>,
     limit: i64,

@@ -1,4 +1,4 @@
-use super::{Email, Error, transport::Transport};
+use super::{Email, MailError, transport::Transport};
 use std::time::Duration;
 use tokio::{
     sync::{mpsc, watch},
@@ -21,12 +21,12 @@ impl MailWorker {
         Self { stop, task }
     }
 
-    pub async fn shutdown(&mut self) -> Result<(), Error> {
+    pub async fn shutdown(&mut self) -> Result<(), MailError> {
         let _ = self.stop.send(true);
 
         timeout(SHUTDOWN_TIMEOUT, &mut self.task)
             .await
-            .map_err(|_| Error::ShutdownTimeout)??;
+            .map_err(|_| MailError::ShutdownTimeout)??;
 
         Ok(())
     }

@@ -1,6 +1,6 @@
 use sqlx::PgPool;
 
-pub async fn consume(
+pub async fn consume_rate_limit(
     pool: &PgPool,
     key: &[u8],
     maximum: i32,

@@ -20,7 +20,7 @@ impl FromRequestParts<AppState> for Member {
         }
 
         let Authenticated(login) = Authenticated::from_request_parts(parts, state).await?;
-        let actor = state.services.access.actor(&login).await?;
+        let actor = state.services.access.authenticate_actor(&login).await?;
 
         parts.extensions.insert(actor.clone());
 

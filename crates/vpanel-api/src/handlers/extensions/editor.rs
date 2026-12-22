@@ -1,4 +1,4 @@
-use super::{Package, Response, UPLOADS, Viewer, limit, upload};
+use super::{Package, UPLOADS, Viewer, limit, upload};
 use crate::{
     extractors::path::SnowflakePath,
     permissions::Permission,
@@ -20,41 +20,30 @@ use std::{collections::BTreeMap, time::Duration};
 use tokio::time::timeout;
 
 #[derive(Serialize)]
-pub struct Document {
+pub struct ExtensionDocument {
     manifest: Manifest,
     files: BTreeMap<String, String>,
     revision: Option<String>,
     enabled: bool,
 }
 
-fn document(package: Package, revision: Option<String>, enabled: bool) -> Document {
-    let files = package
-        .files
-        .into_iter()
-        .map(|(path, bytes)| (path, STANDARD.encode(bytes)))
-        .collect();
-    Document {
-        manifest: package.manifest,
-        files,
-        revision,
-        enabled,
-    }
-}
-
-pub async fn open(user: Viewer, request: Request) -> Response<Document> {
+pub async fn open_extension_editor(
+    user: Viewer,
+    request: Request,
+) -> Result<ApiResponse<ExtensionDocument>, ApiError> {
     user.actor.require(Permission::ExtensionsInstall)?;
     let (package, _) = upload(request).await?;
     Ok(ApiResponse::ok(document(package, None, false)))
 }
 
-pub async fn stored(
+pub async fn edit_stored_extension(
     State(state): State<AppState>,
     user: Viewer,
     SnowflakePath(id): SnowflakePath,
-) -> Response<Document> {
+) -> Result<ApiResponse<ExtensionDocument>, ApiError> {
     user.actor.require(Permission::ExtensionsInstall)?;
     let permit = UPLOADS.try_acquire().map_err(|_| ApiError::Unavailable)?;
-    let source = state.services.extensions.editor_source(id).await?;
+    let source = state.services.extensions.get_extension_source(id).await?;
     let draft = tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let package = Package::read(&source.package)?;
@@ -63,6 +52,63 @@ pub async fn stored(
     .await
     .map_err(|_| ApiError::Internal)??;
     Ok(ApiResponse::ok(draft))
+}
+
+pub async fn build_extension(
+    user: Viewer,
+    request: Request,
+) -> Result<impl IntoResponse, ApiError> {
+    user.actor.require(Permission::ExtensionsInstall)?;
+    let permit = UPLOADS.try_acquire().map_err(|_| ApiError::Unavailable)?;
+    let files = timeout(Duration::from_secs(60), read_files(request))
+        .await
+        .map_err(|_| ApiError::BadRequest("Extension build timed out"))??;
+    let archive = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        Package::build(files)
+    })
+    .await
+    .map_err(|_| ApiError::Internal)??;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/octet-stream"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"extension.vpx\"",
+            ),
+        ],
+        archive,
+    ))
+}
+
+pub async fn preview_extension_draft(
+    State(state): State<AppState>,
+    user: Viewer,
+    request: Request,
+) -> Result<ApiResponse<Value>, ApiError> {
+    user.actor.require(Permission::ExtensionsInstall)?;
+    limit(&state, &user.actor).await?;
+    let (package, _) = upload(request).await?;
+    let base = state
+        .services
+        .extensions
+        .preview_extension_draft(&user.actor.principal, &package)
+        .await?;
+    Ok(ApiResponse::ok(json!({"base_url": base})))
+}
+
+fn document(package: Package, revision: Option<String>, enabled: bool) -> ExtensionDocument {
+    let files = package
+        .files
+        .into_iter()
+        .map(|(path, bytes)| (path, STANDARD.encode(bytes)))
+        .collect();
+    ExtensionDocument {
+        manifest: package.manifest,
+        files,
+        revision,
+        enabled,
+    }
 }
 
 fn field_error(error: multer::Error) -> ApiError {
@@ -111,44 +157,4 @@ async fn read_files(request: Request) -> Result<BTreeMap<String, Bytes>, ApiErro
         files.insert(path, bytes);
     }
     Ok(files)
-}
-
-pub async fn build(user: Viewer, request: Request) -> Result<impl IntoResponse, ApiError> {
-    user.actor.require(Permission::ExtensionsInstall)?;
-    let permit = UPLOADS.try_acquire().map_err(|_| ApiError::Unavailable)?;
-    let files = timeout(Duration::from_secs(60), read_files(request))
-        .await
-        .map_err(|_| ApiError::BadRequest("Extension build timed out"))??;
-    let archive = tokio::task::spawn_blocking(move || {
-        let _permit = permit;
-        Package::build(files)
-    })
-    .await
-    .map_err(|_| ApiError::Internal)??;
-    Ok((
-        [
-            (header::CONTENT_TYPE, "application/octet-stream"),
-            (
-                header::CONTENT_DISPOSITION,
-                "attachment; filename=\"extension.vpx\"",
-            ),
-        ],
-        archive,
-    ))
-}
-
-pub async fn preview(
-    State(state): State<AppState>,
-    user: Viewer,
-    request: Request,
-) -> Response<Value> {
-    user.actor.require(Permission::ExtensionsInstall)?;
-    limit(&state, &user.actor).await?;
-    let (package, _) = upload(request).await?;
-    let base = state
-        .services
-        .extensions
-        .preview(&user.actor.principal, &package)
-        .await?;
-    Ok(ApiResponse::ok(json!({"base_url": base})))
 }

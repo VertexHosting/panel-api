@@ -183,7 +183,7 @@ pub struct Definition {
 }
 
 #[derive(Serialize)]
-pub struct Output {
+pub struct PermissionResponse {
     pub bit: u16,
     pub instance_scoped: bool,
     pub value: Bitfield,
@@ -194,8 +194,8 @@ pub struct Output {
 }
 
 impl Definition {
-    pub fn output(&self) -> Output {
-        Output {
+    pub fn to_response(&self) -> PermissionResponse {
+        PermissionResponse {
             bit: self.permission as u16,
             instance_scoped: super::workspaces::supports(self.permission),
             value: Bitfield::flag(self.permission),

@@ -1,11 +1,12 @@
 mod smtp;
 
 use super::setting;
-use crate::error::{Error, Result};
+use crate::error::{AppError, Result};
 use serde::{Deserialize, Serialize};
-pub use smtp::{Security, SmtpConfig};
 use url::Url;
 use zeroize::Zeroizing;
+
+pub use smtp::{Security, SmtpConfig};
 
 pub const RESEND_ENDPOINT: &str = "https://api.resend.com/emails";
 
@@ -37,19 +38,23 @@ impl MailConfig {
         let delivery = match setting("MAIL_PROVIDER", "resend")?.as_str() {
             "resend" => {
                 let key = Zeroizing::new(required("RESEND_API_KEY")?);
-                validate_key(&key).map_err(Error::Configuration)?;
+                validate_key(&key).map_err(AppError::Configuration)?;
                 Delivery::Resend(key)
             }
             "smtp" => smtp::load()?,
-            _ => return Err(Error::Configuration("MAIL_PROVIDER must be resend or smtp")),
+            _ => {
+                return Err(AppError::Configuration(
+                    "MAIL_PROVIDER must be resend or smtp",
+                ));
+            }
         };
 
         let sender_address =
-            address(&required("EMAIL_FROM_ADDRESS")?).map_err(Error::Configuration)?;
+            address(&required("EMAIL_FROM_ADDRESS")?).map_err(AppError::Configuration)?;
         let sender_name =
-            name(&setting("EMAIL_FROM_NAME", "Vertex")?).map_err(Error::Configuration)?;
+            name(&setting("EMAIL_FROM_NAME", "Vertex")?).map_err(AppError::Configuration)?;
         let frontend_url = frontend(&setting("FRONTEND_URL", "http://localhost:3000/")?)
-            .map_err(Error::Configuration)?;
+            .map_err(AppError::Configuration)?;
 
         Ok(Self {
             delivery,
@@ -132,7 +137,7 @@ pub fn frontend(value: &str) -> std::result::Result<Url, &'static str> {
 fn required(name: &'static str) -> Result<String> {
     let value = setting(name, "")?;
     if value.trim().is_empty() {
-        return Err(Error::MissingConfiguration(name));
+        return Err(AppError::MissingConfiguration(name));
     }
     Ok(value)
 }

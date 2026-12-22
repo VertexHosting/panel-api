@@ -1,9 +1,11 @@
+mod package;
+
 use super::{
-    context::{Change, Error, ServiceContext},
+    context::{AuditEvent, ServiceContext, ServiceError},
     sessions::Principal,
 };
 use crate::{
-    db::blueprints::{self, File, Summary},
+    db::blueprints::{self, BlueprintFile, BlueprintSummary},
     permissions::Permission,
 };
 use serde_json::json;
@@ -21,41 +23,43 @@ impl BlueprintService {
         Self { context }
     }
 
-    pub async fn list(
+    pub async fn list_blueprints(
         &self,
         before: Option<i64>,
         limit: i64,
         search: &str,
-    ) -> Result<Vec<Summary>, Error> {
-        Ok(blueprints::list(self.context.pool(), before, limit, search).await?)
+    ) -> Result<Vec<BlueprintSummary>, ServiceError> {
+        Ok(blueprints::list_blueprints(self.context.pool(), before, limit, search).await?)
     }
 
-    pub async fn file(&self, id: i64) -> Result<File, Error> {
-        blueprints::file(self.context.pool(), id)
+    pub async fn get_blueprint_file(&self, id: i64) -> Result<BlueprintFile, ServiceError> {
+        blueprints::get_blueprint_file(self.context.pool(), id)
             .await?
-            .ok_or(Error::NotFound("Blueprint not found"))
+            .ok_or(ServiceError::NotFound("Blueprint not found"))
     }
 
-    pub async fn save(
+    pub async fn upload_blueprint(
         &self,
         principal: &Principal,
         info: &Blueprint,
         filename: &str,
         package: &[u8],
-    ) -> Result<Summary, Error> {
+    ) -> Result<BlueprintSummary, ServiceError> {
         let id = self.context.next_id()?;
         let (mut tx, actor) = self
             .context
-            .begin(principal, Permission::BlueprintsUpload)
+            .access
+            .begin_admin_transaction(principal, Permission::BlueprintsUpload)
             .await?;
         actor.require(Permission::BlueprintsView)?;
 
         let item =
-            blueprints::insert(&mut tx, id, principal.user_id(), info, filename, package).await?;
+            blueprints::insert_blueprint(&mut tx, id, principal.user_id(), info, filename, package)
+                .await?;
         self.context
-            .record(
+            .record_audit_event(
                 &mut tx,
-                Change {
+                AuditEvent {
                     actor: *principal,
                     resource: "blueprint",
                     resource_id: id,
@@ -68,7 +72,7 @@ impl BlueprintService {
         Ok(item)
     }
 
-    pub async fn replace(
+    pub async fn replace_blueprint(
         &self,
         principal: &Principal,
         id: i64,
@@ -76,24 +80,26 @@ impl BlueprintService {
         info: &Blueprint,
         filename: &str,
         package: &[u8],
-    ) -> Result<Summary, Error> {
+    ) -> Result<BlueprintSummary, ServiceError> {
         let (mut tx, actor) = self
             .context
-            .begin(principal, Permission::BlueprintsUpdate)
+            .access
+            .begin_admin_transaction(principal, Permission::BlueprintsUpdate)
             .await?;
         actor.require(Permission::BlueprintsView)?;
         actor.require(Permission::BlueprintsUpload)?;
         actor.require(Permission::BlueprintsDownload)?;
 
-        let item = blueprints::replace(&mut tx, id, expected_sha256, info, filename, package)
-            .await?
-            .ok_or(Error::Conflict(
-                "This package changed or was deleted. Reopen it or save a new copy.",
-            ))?;
+        let item =
+            blueprints::replace_blueprint(&mut tx, id, expected_sha256, info, filename, package)
+                .await?
+                .ok_or(ServiceError::Conflict(
+                    "This package changed or was deleted. Reopen it or save a new copy.",
+                ))?;
         self.context
-            .record(
+            .record_audit_event(
                 &mut tx,
-                Change {
+                AuditEvent {
                     actor: *principal,
                     resource: "blueprint",
                     resource_id: id,
@@ -106,20 +112,25 @@ impl BlueprintService {
         Ok(item)
     }
 
-    pub async fn delete(&self, principal: &Principal, id: i64) -> Result<(), Error> {
+    pub async fn delete_blueprint(
+        &self,
+        principal: &Principal,
+        id: i64,
+    ) -> Result<(), ServiceError> {
         let (mut tx, actor) = self
             .context
-            .begin(principal, Permission::BlueprintsDelete)
+            .access
+            .begin_admin_transaction(principal, Permission::BlueprintsDelete)
             .await?;
         actor.require(Permission::BlueprintsView)?;
-        let item = blueprints::delete(&mut tx, id)
+        let item = blueprints::delete_blueprint(&mut tx, id)
             .await?
-            .ok_or(Error::NotFound("Blueprint not found"))?;
+            .ok_or(ServiceError::NotFound("Blueprint not found"))?;
 
         self.context
-            .record(
+            .record_audit_event(
                 &mut tx,
-                Change {
+                AuditEvent {
                     actor: *principal,
                     resource: "blueprint",
                     resource_id: id,

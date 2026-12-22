@@ -1,16 +1,13 @@
 mod credentials;
 mod recovery;
 
-pub use credentials::{delivery, initialize};
-pub use recovery::set_frontend_url;
-
 use crate::{
     config::mail::{self, Provider, SmtpConfig},
-    db::panel_settings::{self, Settings},
+    db::panel_settings::{self, PanelSettings},
     permissions::Permission,
     security::secret::SecretString,
     services::{
-        context::{Change, Error, ServiceContext},
+        context::{AuditEvent, ServiceContext, ServiceError},
         encryption::EncryptionService,
         sessions::Principal,
     },
@@ -18,9 +15,12 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+pub use credentials::{initialize_panel_settings, load_mail_config};
+pub use recovery::set_frontend_url;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Update {
+pub struct UpdatePanelSettingsInput {
     revision: String,
     frontend_url: Option<String>,
     email_from_address: Option<String>,
@@ -35,7 +35,7 @@ pub struct Update {
 
 // Only this projection can leave the API. Never serialize the database record.
 #[derive(Serialize)]
-pub struct Output {
+pub struct PanelSettingsResponse {
     revision: String,
     frontend_url: String,
     email_from_address: String,
@@ -46,8 +46,13 @@ pub struct Output {
     smtp_password_configured: bool,
 }
 
-impl From<Settings> for Output {
-    fn from(settings: Settings) -> Self {
+pub struct PanelSettingsService {
+    context: ServiceContext,
+    encryption: EncryptionService,
+}
+
+impl From<PanelSettings> for PanelSettingsResponse {
+    fn from(settings: PanelSettings) -> Self {
         Self {
             revision: settings.revision.to_string(),
             frontend_url: settings.frontend_url,
@@ -61,12 +66,7 @@ impl From<Settings> for Output {
     }
 }
 
-pub struct SettingsService {
-    context: ServiceContext,
-    encryption: EncryptionService,
-}
-
-impl SettingsService {
+impl PanelSettingsService {
     pub fn new(context: ServiceContext, encryption: EncryptionService) -> Self {
         Self {
             context,
@@ -74,31 +74,40 @@ impl SettingsService {
         }
     }
 
-    pub async fn current(&self) -> Result<Output, Error> {
-        Ok(panel_settings::current(self.context.pool()).await?.into())
+    pub async fn get_panel_settings(&self) -> Result<PanelSettingsResponse, ServiceError> {
+        Ok(panel_settings::get_panel_settings(self.context.pool())
+            .await?
+            .into())
     }
 
-    pub async fn check_smtp(&self, revision: &str) -> Result<(), Error> {
-        let settings = panel_settings::current(self.context.pool()).await?;
+    pub async fn check_smtp(&self, revision: &str) -> Result<(), ServiceError> {
+        let settings = panel_settings::get_panel_settings(self.context.pool()).await?;
         if settings.revision.to_string() != revision {
-            return Err(Error::Conflict("Settings changed. Reload before checking."));
+            return Err(ServiceError::Conflict(
+                "Settings changed. Reload before checking.",
+            ));
         }
         let (config, password) = credentials::load_smtp(&settings, &self.encryption)?;
         crate::integrations::mail::smtp::check(&config, password.as_ref().map(|p| p.as_str()))
             .await
-            .map_err(Error::Validation)
+            .map_err(ServiceError::Validation)
     }
 
-    pub async fn origin(&self) -> Result<String, Error> {
-        let value = panel_settings::frontend_url(self.context.pool()).await?;
-        let url = mail::frontend(&value).map_err(Error::Validation)?;
+    pub async fn get_frontend_origin(&self) -> Result<String, ServiceError> {
+        let value = panel_settings::get_frontend_url(self.context.pool()).await?;
+        let url = mail::frontend(&value).map_err(ServiceError::Validation)?;
         Ok(url.origin().ascii_serialization())
     }
 
-    pub async fn update(&self, user: &Principal, input: Update) -> Result<Output, Error> {
+    pub async fn update_panel_settings(
+        &self,
+        user: &Principal,
+        input: UpdatePanelSettingsInput,
+    ) -> Result<PanelSettingsResponse, ServiceError> {
         let (mut tx, actor) = self
             .context
-            .begin(user, Permission::PanelConfigView)
+            .access
+            .begin_admin_transaction(user, Permission::PanelConfigView)
             .await?;
 
         if input.frontend_url.is_some() {
@@ -118,32 +127,35 @@ impl SettingsService {
             actor.require(Permission::PanelConfigMailProvider)?;
         }
 
-        let mut settings = panel_settings::current(&mut *tx).await?;
+        let mut settings = panel_settings::get_panel_settings(&mut *tx).await?;
         if settings.revision.to_string() != input.revision {
-            return Err(Error::Conflict("Settings changed. Reload before saving."));
+            return Err(ServiceError::Conflict(
+                "Settings changed. Reload before saving.",
+            ));
         }
 
         let mut fields = Vec::new();
         if let Some(value) = input.frontend_url {
-            let url = mail::frontend(&value).map_err(Error::Validation)?;
+            let url = mail::frontend(&value).map_err(ServiceError::Validation)?;
             super::extensions::hosting::check_separation(
                 &url,
                 settings.extension_origin.as_deref(),
             )
-            .map_err(Error::Validation)?;
+            .map_err(ServiceError::Validation)?;
             settings.frontend_url = url.to_string();
             fields.push("frontend_url");
         }
         if let Some(value) = input.email_from_address {
-            settings.email_from_address = mail::address(&value).map_err(Error::Validation)?;
+            settings.email_from_address =
+                mail::address(&value).map_err(ServiceError::Validation)?;
             fields.push("email_from_address");
         }
         if let Some(value) = input.email_from_name {
-            settings.email_from_name = mail::name(&value).map_err(Error::Validation)?;
+            settings.email_from_name = mail::name(&value).map_err(ServiceError::Validation)?;
             fields.push("email_from_name");
         }
         if let Some(value) = input.resend_api_key {
-            mail::validate_key(value.expose()).map_err(Error::Validation)?;
+            mail::validate_key(value.expose()).map_err(ServiceError::Validation)?;
             settings.resend_api_key_encrypted = Some(self.encryption.encrypt(
                 &credentials::context(settings.id),
                 value.expose().as_bytes(),
@@ -152,15 +164,17 @@ impl SettingsService {
         }
         if input.clear_smtp {
             if editing_smtp {
-                return Err(Error::Validation("Cannot edit and remove SMTP together"));
+                return Err(ServiceError::Validation(
+                    "Cannot edit and remove SMTP together",
+                ));
             }
             if input.mail_provider.unwrap_or(settings.mail_provider) == Provider::Smtp {
-                return Err(Error::Validation(
+                return Err(ServiceError::Validation(
                     "Switch to Resend or turn off email before removing SMTP",
                 ));
             }
             if settings.smtp_config.take().is_none() {
-                return Err(Error::Conflict("SMTP is already removed"));
+                return Err(ServiceError::Conflict("SMTP is already removed"));
             }
             if settings.smtp_password_encrypted.take().is_some() {
                 fields.push("smtp_password");
@@ -170,7 +184,7 @@ impl SettingsService {
             let smtp = input
                 .smtp
                 .or_else(|| settings.smtp_config.as_deref().cloned())
-                .ok_or(Error::Validation("Enter the SMTP server settings"))?;
+                .ok_or(ServiceError::Validation("Enter the SMTP server settings"))?;
             let password = input.smtp_password.as_ref().map(SecretString::expose);
             if password.is_some()
                 || (smtp.username.is_empty() && settings.smtp_password_encrypted.is_some())
@@ -187,16 +201,18 @@ impl SettingsService {
         }
 
         if fields.is_empty() {
-            return Err(Error::Validation("Choose a setting to update"));
+            return Err(ServiceError::Validation("Choose a setting to update"));
         }
-        settings.revision = panel_settings::update(&mut tx, &settings)
+        settings.revision = panel_settings::update_panel_settings(&mut tx, &settings)
             .await?
-            .ok_or(Error::Conflict("Settings changed. Reload before saving."))?;
+            .ok_or(ServiceError::Conflict(
+                "Settings changed. Reload before saving.",
+            ))?;
 
         self.context
-            .record(
+            .record_audit_event(
                 &mut tx,
-                Change {
+                AuditEvent {
                     actor: *user,
                     resource: "panel_settings",
                     resource_id: settings.id,

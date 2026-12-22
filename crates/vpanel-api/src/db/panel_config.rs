@@ -33,7 +33,7 @@ pub struct Preset {
     pub updated_at: DateTime<Utc>,
 }
 
-pub async fn initialize(pool: &PgPool, id: i64) -> Result<(), sqlx::Error> {
+pub async fn initialize_panel_config(pool: &PgPool, id: i64) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO vpanel_config (id, name, panel_name, active)
          SELECT $1, 'Default', 'vPanel', TRUE WHERE NOT EXISTS (SELECT FROM vpanel_config)
@@ -45,7 +45,7 @@ pub async fn initialize(pool: &PgPool, id: i64) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
-pub async fn current<'e>(
+pub async fn get_panel_config<'e>(
     executor: impl Executor<'e, Database = Postgres>,
 ) -> Result<PublicConfig, sqlx::Error> {
     sqlx::query_as(
@@ -65,7 +65,7 @@ pub async fn allow_registration(tx: &mut Transaction<'_>) -> Result<bool, sqlx::
     )
 }
 
-pub async fn list(pool: &PgPool) -> Result<Vec<Preset>, sqlx::Error> {
+pub async fn list_config_presets(pool: &PgPool) -> Result<Vec<Preset>, sqlx::Error> {
     sqlx::query_as(
         "SELECT id::text, name, panel_name, appearance, theme_id::text, registration_enabled, active, updated_at
          FROM vpanel_config ORDER BY active DESC, lower(name)",
@@ -74,7 +74,10 @@ pub async fn list(pool: &PgPool) -> Result<Vec<Preset>, sqlx::Error> {
     .await
 }
 
-pub async fn lock(tx: &mut Transaction<'_>, id: i64) -> Result<Option<Preset>, sqlx::Error> {
+pub async fn lock_config_preset(
+    tx: &mut Transaction<'_>,
+    id: i64,
+) -> Result<Option<Preset>, sqlx::Error> {
     sqlx::query_as(
         "SELECT id::text, name, panel_name, appearance, theme_id::text, registration_enabled, active, updated_at
          FROM vpanel_config WHERE id = $1 FOR UPDATE",
@@ -84,7 +87,7 @@ pub async fn lock(tx: &mut Transaction<'_>, id: i64) -> Result<Option<Preset>, s
     .await
 }
 
-pub async fn create(
+pub async fn create_config_preset(
     tx: &mut Transaction<'_>,
     id: i64,
     name: &str,
@@ -108,7 +111,7 @@ pub async fn create(
     Ok(())
 }
 
-pub async fn update(
+pub async fn update_config_preset(
     tx: &mut Transaction<'_>,
     id: i64,
     name: &str,
@@ -132,7 +135,7 @@ pub async fn update(
     Ok(())
 }
 
-pub async fn activate(tx: &mut Transaction<'_>, id: i64) -> Result<(), sqlx::Error> {
+pub async fn activate_config_preset(tx: &mut Transaction<'_>, id: i64) -> Result<(), sqlx::Error> {
     sqlx::query("UPDATE vpanel_config SET active = FALSE WHERE active")
         .execute(&mut **tx)
         .await?;
@@ -143,7 +146,7 @@ pub async fn activate(tx: &mut Transaction<'_>, id: i64) -> Result<(), sqlx::Err
     Ok(())
 }
 
-pub async fn delete(tx: &mut Transaction<'_>, id: i64) -> Result<(), sqlx::Error> {
+pub async fn delete_config_preset(tx: &mut Transaction<'_>, id: i64) -> Result<(), sqlx::Error> {
     sqlx::query("DELETE FROM vpanel_config WHERE id = $1 AND NOT active")
         .bind(id)
         .execute(&mut **tx)

@@ -6,20 +6,44 @@ use sha2::{Digest, Sha256};
 use sqlx::{Executor, PgPool, Postgres};
 
 #[derive(Serialize)]
-pub struct Preview {
+pub struct MenuImportPreview {
     pub revision: String,
     pub existing: i64,
     pub has_scripts: bool,
 }
 
+pub struct PendingMenuImport<'a> {
+    pub instance_id: i64,
+    pub attempt: &'a str,
+    pub actor_id: Option<i64>,
+    pub session_id: Option<i64>,
+    pub panel_api_key_id: Option<i64>,
+    pub admin: bool,
+    pub revision: &'a str,
+    pub menus: Value,
+}
+
+#[derive(sqlx::FromRow)]
+pub struct MenuImportJob {
+    pub instance_id: i64,
+    pub attempt: String,
+    pub actor_id: Option<i64>,
+    pub session_id: Option<i64>,
+    pub panel_api_key_id: Option<i64>,
+    pub admin: bool,
+    pub vnode_id: i64,
+    pub remote_id: String,
+    pub expired: bool,
+}
+
 // Check both menu and item edits without loading script bodies. Include the
 // assignment so a transfer during installation invalidates the confirmation.
-pub async fn preview<'e>(
+pub async fn preview_menu_import<'e>(
     executor: impl Executor<'e, Database = Postgres>,
     row: &Instance,
     instance: bool,
     application: bool,
-) -> Result<Preview, sqlx::Error> {
+) -> Result<MenuImportPreview, sqlx::Error> {
     let (existing, has_scripts, versions): (i64, bool, String) = sqlx::query_as(
         r#"
         SELECT count(DISTINCT m.id), coalesce(bool_or(i.script IS NOT NULL), false),
@@ -44,14 +68,14 @@ pub async fn preview<'e>(
         row.id, row.vnode_id, row.remote_id, row.owner_id, row.workspace_id
     );
 
-    Ok(Preview {
+    Ok(MenuImportPreview {
         revision: hex::encode(Sha256::digest(key)),
         existing,
         has_scripts,
     })
 }
 
-pub async fn clear(
+pub async fn clear_menu_import(
     tx: &mut Transaction<'_>,
     row: &Instance,
     instance: bool,
@@ -71,18 +95,10 @@ pub async fn clear(
     Ok(())
 }
 
-pub struct Pending<'a> {
-    pub instance_id: i64,
-    pub attempt: &'a str,
-    pub actor_id: Option<i64>,
-    pub session_id: Option<i64>,
-    pub panel_api_key_id: Option<i64>,
-    pub admin: bool,
-    pub revision: &'a str,
-    pub menus: Value,
-}
-
-pub async fn enqueue(pool: &PgPool, input: Pending<'_>) -> Result<(), sqlx::Error> {
+pub async fn enqueue_menu_import(
+    pool: &PgPool,
+    input: PendingMenuImport<'_>,
+) -> Result<(), sqlx::Error> {
     sqlx::query(
         r#"
         INSERT INTO instance_menu_imports
@@ -108,22 +124,9 @@ pub async fn enqueue(pool: &PgPool, input: Pending<'_>) -> Result<(), sqlx::Erro
     Ok(())
 }
 
-#[derive(sqlx::FromRow)]
-pub struct Job {
-    pub instance_id: i64,
-    pub attempt: String,
-    pub actor_id: Option<i64>,
-    pub session_id: Option<i64>,
-    pub panel_api_key_id: Option<i64>,
-    pub admin: bool,
-    pub vnode_id: i64,
-    pub remote_id: String,
-    pub expired: bool,
-}
-
 // Reserve a short polling interval across replicas. Never hold a transaction
 // while waiting for vNode. A crashed worker's jobs become eligible again.
-pub async fn due(pool: &PgPool) -> Result<Vec<Job>, sqlx::Error> {
+pub async fn due_menu_imports(pool: &PgPool) -> Result<Vec<MenuImportJob>, sqlx::Error> {
     sqlx::query_as(
         r#"
         WITH due AS (
@@ -142,9 +145,9 @@ pub async fn due(pool: &PgPool) -> Result<Vec<Job>, sqlx::Error> {
     .await
 }
 
-pub async fn lock(
+pub async fn lock_menu_import(
     tx: &mut Transaction<'_>,
-    job: &Job,
+    job: &MenuImportJob,
 ) -> Result<Option<(String, Value)>, sqlx::Error> {
     sqlx::query_as(
         "SELECT revision, menus FROM instance_menu_imports
@@ -156,9 +159,9 @@ pub async fn lock(
     .await
 }
 
-pub async fn finish<'e>(
+pub async fn finish_menu_import<'e>(
     executor: impl Executor<'e, Database = Postgres>,
-    job: &Job,
+    job: &MenuImportJob,
     state: &str,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
@@ -181,7 +184,11 @@ pub async fn clear_skipped(tx: &mut Transaction<'_>, id: i64) -> Result<(), sqlx
     Ok(())
 }
 
-pub async fn status(pool: &PgPool, id: i64, attempt: &str) -> Result<Option<String>, sqlx::Error> {
+pub async fn get_menu_import_status(
+    pool: &PgPool,
+    id: i64,
+    attempt: &str,
+) -> Result<Option<String>, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT state FROM instance_menu_imports WHERE instance_id = $1 AND attempt = $2",
     )

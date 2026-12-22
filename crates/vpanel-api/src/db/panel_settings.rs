@@ -5,7 +5,7 @@ use crate::{
 use sqlx::{Executor, PgPool, Postgres, types::Json};
 
 #[derive(sqlx::FromRow)]
-pub struct Settings {
+pub struct PanelSettings {
     pub id: i64,
     pub frontend_url: String,
     pub extension_origin: Option<String>,
@@ -18,9 +18,9 @@ pub struct Settings {
     pub revision: i64,
 }
 
-pub async fn current<'e>(
+pub async fn get_panel_settings<'e>(
     executor: impl Executor<'e, Database = Postgres>,
-) -> Result<Settings, sqlx::Error> {
+) -> Result<PanelSettings, sqlx::Error> {
     sqlx::query_as(
         "SELECT id, frontend_url, extension_origin, email_from_address, email_from_name,
                 mail_provider, resend_api_key_encrypted, smtp_config,
@@ -31,14 +31,14 @@ pub async fn current<'e>(
 }
 
 // A browser request only needs the public URL. Keep credentials off that path.
-pub async fn frontend_url(pool: &PgPool) -> Result<String, sqlx::Error> {
+pub async fn get_frontend_url(pool: &PgPool) -> Result<String, sqlx::Error> {
     sqlx::query_scalar("SELECT frontend_url FROM panel_settings")
         .fetch_one(pool)
         .await
 }
 
 // Read both origins in one snapshot without loading any email credentials.
-pub async fn extension_host<'e>(
+pub async fn get_extension_host<'e>(
     executor: impl Executor<'e, Database = Postgres>,
 ) -> Result<(String, Option<String>, i64), sqlx::Error> {
     sqlx::query_as("SELECT frontend_url, extension_origin, revision FROM panel_settings")
@@ -54,7 +54,7 @@ pub async fn mail_enabled<'e>(
         .await
 }
 
-pub async fn needs_seed(tx: &mut Transaction<'_>) -> Result<bool, sqlx::Error> {
+pub async fn panel_settings_need_seed(tx: &mut Transaction<'_>) -> Result<bool, sqlx::Error> {
     sqlx::query("LOCK TABLE panel_settings IN SHARE ROW EXCLUSIVE MODE")
         .execute(&mut **tx)
         .await?;
@@ -63,7 +63,10 @@ pub async fn needs_seed(tx: &mut Transaction<'_>) -> Result<bool, sqlx::Error> {
         .await
 }
 
-pub async fn seed(tx: &mut Transaction<'_>, settings: &Settings) -> Result<(), sqlx::Error> {
+pub async fn seed_panel_settings(
+    tx: &mut Transaction<'_>,
+    settings: &PanelSettings,
+) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO panel_settings (id, frontend_url, email_from_address, email_from_name,
              resend_api_key_encrypted, mail_provider, smtp_config, smtp_password_encrypted)
@@ -82,9 +85,9 @@ pub async fn seed(tx: &mut Transaction<'_>, settings: &Settings) -> Result<(), s
     Ok(())
 }
 
-pub async fn update(
+pub async fn update_panel_settings(
     tx: &mut Transaction<'_>,
-    settings: &Settings,
+    settings: &PanelSettings,
 ) -> Result<Option<i64>, sqlx::Error> {
     sqlx::query_scalar(
         "UPDATE panel_settings SET frontend_url = $2, email_from_address = $3,

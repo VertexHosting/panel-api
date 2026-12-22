@@ -1,5 +1,5 @@
 use super::{Delivery, required, setting};
-use crate::error::{Error, Result};
+use crate::error::{AppError, Result};
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
 use zeroize::Zeroizing;
@@ -89,7 +89,7 @@ pub(super) fn load() -> Result<Delivery> {
         "starttls" => (Security::StartTls, "587"),
         "tls" => (Security::Tls, "465"),
         _ => {
-            return Err(Error::Configuration(
+            return Err(AppError::Configuration(
                 "SMTP_SECURITY must be starttls or tls",
             ));
         }
@@ -98,17 +98,17 @@ pub(super) fn load() -> Result<Delivery> {
         host: required("SMTP_HOST")?,
         port: setting("SMTP_PORT", port)?
             .parse()
-            .map_err(|_| Error::Configuration("Invalid SMTP_PORT"))?,
+            .map_err(|_| AppError::Configuration("Invalid SMTP_PORT"))?,
         security,
         username: setting("SMTP_USERNAME", "")?,
     }
     .normalize()
-    .map_err(Error::Configuration)?;
+    .map_err(AppError::Configuration)?;
 
     let password = Zeroizing::new(setting("SMTP_PASSWORD", "")?);
     let password = (!password.is_empty()).then_some(password);
     config
         .validate_password(password.as_ref().map(|p| p.as_str()))
-        .map_err(Error::Configuration)?;
+        .map_err(AppError::Configuration)?;
     Ok(Delivery::Smtp(config, password))
 }

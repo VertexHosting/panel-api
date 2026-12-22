@@ -4,7 +4,9 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 // 2026-01-01 UTC. Never change after persisting IDs.
 const EPOCH_MS: i64 = 1_767_225_600_000;
+
 const TIMESTAMP_LIMIT: i64 = 1 << 41;
+
 const SEQUENCE_LIMIT: u16 = 1 << 12;
 
 pub(super) struct Generator {

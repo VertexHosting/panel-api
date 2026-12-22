@@ -1,4 +1,3 @@
-use crate::services::vnodes::metrics::{AddressPool, PortPool};
 use crate::{
     db::vnodes::aliases::Aliases,
     extractors::{
@@ -9,26 +8,29 @@ use crate::{
     },
     permissions::Permission,
     response::{ApiError, ApiResponse},
-    services::vnodes::networking::{
-        AddressPoolInput, AliasInput, AllocationPage, BridgeInput, Operation, Outcome,
-        PortPoolInput, Resource, Settings,
+    services::vnodes::{
+        metrics::{AddressPool, PortPool},
+        networking::{
+            AddressPoolInput, AliasInput, AllocationPage, BridgeInput, NetworkOperation,
+            NetworkResource, NetworkSettings, Outcome, PortPoolInput,
+        },
     },
     state::AppState,
 };
 use axum::{Extension, extract::State};
 
-pub async fn aliases(
+pub async fn list_allocation_aliases(
     State(state): State<AppState>,
     access: Require<{ Permission::VNodesNetworking as u16 }>,
     SnowflakePath(id): SnowflakePath,
 ) -> Result<ApiResponse<Aliases>, ApiError> {
     access.actor.require(Permission::VNodesView)?;
     let service = &state.services.vnodes;
-    service.get(id).await?;
-    Ok(ApiResponse::ok(service.allocation_aliases(id).await?))
+    service.get_vnode(id).await?;
+    Ok(ApiResponse::ok(service.list_allocation_aliases(id).await?))
 }
 
-pub async fn set_alias(
+pub async fn set_allocation_alias(
     State(state): State<AppState>,
     access: Require<{ Permission::VNodesManageAllocationAliases as u16 }>,
     SnowflakePath(id): SnowflakePath,
@@ -42,7 +44,7 @@ pub async fn set_alias(
     Ok(ApiResponse::ok(()))
 }
 
-pub async fn allocations(
+pub async fn list_allocations(
     State(state): State<AppState>,
     access: Require<{ Permission::VNodesNetworking as u16 }>,
     SnowflakePath(id): SnowflakePath,
@@ -54,7 +56,7 @@ pub async fn allocations(
     let data = state
         .services
         .vnodes
-        .allocations(id, page.before, page.limit)
+        .list_allocations(id, page.before, page.limit)
         .await?;
     Ok(ApiResponse::ok(data))
 }
@@ -71,7 +73,7 @@ pub async fn create_network(
         .change_networking(
             &access.actor.principal,
             id,
-            Operation::Create(Settings::Bridge(input)),
+            NetworkOperation::Create(NetworkSettings::Bridge(input)),
         )
         .await?;
     Ok(ApiResponse::created(output))
@@ -89,7 +91,7 @@ pub async fn create_ip_pool(
         .change_networking(
             &access.actor.principal,
             id,
-            Operation::Create(Settings::Addresses(input)),
+            NetworkOperation::Create(NetworkSettings::Addresses(input)),
         )
         .await?;
     Ok(ApiResponse::created(output))
@@ -107,13 +109,13 @@ pub async fn create_port_pool(
         .change_networking(
             &access.actor.principal,
             id,
-            Operation::Create(Settings::Ports(input)),
+            NetworkOperation::Create(NetworkSettings::Ports(input)),
         )
         .await?;
     Ok(ApiResponse::created(output))
 }
 
-pub async fn reconcile(
+pub async fn reconcile_networking(
     State(state): State<AppState>,
     access: Require<{ Permission::VNodesReconcileNetworking as u16 }>,
     SnowflakePath(id): SnowflakePath,
@@ -121,15 +123,15 @@ pub async fn reconcile(
     let output = state
         .services
         .vnodes
-        .change_networking(&access.actor.principal, id, Operation::Reconcile)
+        .change_networking(&access.actor.principal, id, NetworkOperation::Reconcile)
         .await?;
     Ok(ApiResponse::ok(output))
 }
 
-pub async fn inspect(
+pub async fn get_network_resource(
     State(state): State<AppState>,
     access: Require<{ Permission::VNodesNetworking as u16 }>,
-    Extension(resource): Extension<Resource>,
+    Extension(resource): Extension<NetworkResource>,
     NetworkPath(id, name): NetworkPath,
 ) -> Result<ApiResponse<Outcome>, ApiError> {
     access.actor.require(Permission::VNodesView)?;
@@ -137,15 +139,15 @@ pub async fn inspect(
         state
             .services
             .vnodes
-            .network_resource(id, resource, &name)
+            .get_network_resource(id, resource, &name)
             .await?,
     ))
 }
 
-pub async fn delete(
+pub async fn delete_network_resource(
     State(state): State<AppState>,
     access: Require<{ Permission::VNodesNetworking as u16 }>,
-    Extension(resource): Extension<Resource>,
+    Extension(resource): Extension<NetworkResource>,
     NetworkPath(id, name): NetworkPath,
 ) -> Result<ApiResponse<Outcome>, ApiError> {
     let output = state
@@ -154,7 +156,7 @@ pub async fn delete(
         .change_networking(
             &access.actor.principal,
             id,
-            Operation::Delete(resource, name),
+            NetworkOperation::Delete(resource, name),
         )
         .await?;
     Ok(ApiResponse::ok(output))
@@ -172,20 +174,20 @@ pub async fn update_network(
         .change_networking(
             &access.actor.principal,
             id,
-            Operation::Update(name, Settings::Bridge(input)),
+            NetworkOperation::Update(name, NetworkSettings::Bridge(input)),
         )
         .await?;
     Ok(ApiResponse::ok(output))
 }
 
-pub async fn address_pools(
+pub async fn list_ip_pools(
     State(state): State<AppState>,
     access: Require<{ Permission::VNodesNetworking as u16 }>,
     SnowflakePath(id): SnowflakePath,
 ) -> Result<ApiResponse<Vec<AddressPool>>, ApiError> {
     access.actor.require(Permission::VNodesView)?;
     Ok(ApiResponse::ok(
-        state.services.vnodes.address_pools(id).await?,
+        state.services.vnodes.list_ip_pools(id).await?,
     ))
 }
 
@@ -201,19 +203,21 @@ pub async fn update_ip_pool(
         .change_networking(
             &access.actor.principal,
             id,
-            Operation::Update(name, Settings::Addresses(input)),
+            NetworkOperation::Update(name, NetworkSettings::Addresses(input)),
         )
         .await?;
     Ok(ApiResponse::ok(output))
 }
 
-pub async fn port_pools(
+pub async fn list_port_pools(
     State(state): State<AppState>,
     access: Require<{ Permission::VNodesNetworking as u16 }>,
     SnowflakePath(id): SnowflakePath,
 ) -> Result<ApiResponse<Vec<PortPool>>, ApiError> {
     access.actor.require(Permission::VNodesView)?;
-    Ok(ApiResponse::ok(state.services.vnodes.port_pools(id).await?))
+    Ok(ApiResponse::ok(
+        state.services.vnodes.list_port_pools(id).await?,
+    ))
 }
 
 pub async fn update_port_pool(
@@ -228,7 +232,7 @@ pub async fn update_port_pool(
         .change_networking(
             &access.actor.principal,
             id,
-            Operation::Update(name, Settings::Ports(input)),
+            NetworkOperation::Update(name, NetworkSettings::Ports(input)),
         )
         .await?;
     Ok(ApiResponse::ok(output))

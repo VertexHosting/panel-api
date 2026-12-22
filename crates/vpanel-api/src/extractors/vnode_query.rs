@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Input {
+struct VNodeQueryParams {
     before: Option<String>,
     limit: Option<i64>,
     location_id: Option<Snowflake>,
@@ -25,7 +25,7 @@ impl<S: Send + Sync> FromRequestParts<S> for VNodeQuery {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        let Query(input) = Query::<Input>::from_request_parts(parts, state)
+        let Query(input) = Query::<VNodeQueryParams>::from_request_parts(parts, state)
             .await
             .map_err(|_| {
                 ApiError::BadRequest("Invalid vNode query; IDs must be positive decimal strings")

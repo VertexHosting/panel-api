@@ -1,4 +1,4 @@
-use crate::error::{Error, Result};
+use crate::error::{AppError, Result};
 
 pub enum Command {
     Serve,
@@ -25,7 +25,7 @@ impl Command {
                 from: from.clone(),
                 to: to.clone(),
             }),
-            _ => Err(Error::Configuration(
+            _ => Err(AppError::Configuration(
                 "Invalid arguments; use --help for available commands",
             )),
         }
@@ -50,7 +50,7 @@ impl Command {
                 tracing::info!(%user_id, "Ownership transferred by local CLI");
             }
             Self::Serve | Self::Help => {
-                return Err(Error::Configuration("Expected a local command"));
+                return Err(AppError::Configuration("Expected a local command"));
             }
         }
 

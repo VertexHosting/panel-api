@@ -1,46 +1,54 @@
 use crate::{
-    db::auth::{admin::Account, users::DirectoryUser},
-    extractors::{json::Json, path::SnowflakePath},
+    db::users::{Account, DirectoryUser},
     extractors::{
+        json::Json,
         pagination::MemberSearch,
+        path::SnowflakePath,
         permissions::{Member, Require},
     },
     permissions::Permission,
     response::{ApiError, ApiResponse},
-    services::users::{Create, Details, MailResult, Update},
+    services::users::{CreateUserInput, UpdateUserInput, UserDetails, UserMailResult},
     state::AppState,
 };
 use axum::extract::{Query, State};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize)]
-pub struct Output<T> {
+pub struct UserPage<T> {
     users: Vec<T>,
     next_cursor: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Lookup {
+pub struct UserSearch {
     q: Option<String>,
     limit: Option<i64>,
     role_id: Option<i64>,
 }
 
 type Viewer = Require<{ Permission::UsersView as u16 }>;
-type Session = super::sessions::Output;
 
-pub async fn list(
+type Session = super::sessions::SessionResponse;
+
+#[derive(Deserialize)]
+pub struct DeleteUserQuery {
+    #[serde(default)]
+    pub soft_delete: bool,
+}
+
+pub async fn list_users(
     State(state): State<AppState>,
     _access: Require<{ Permission::UsersView as u16 }>,
     input: Result<Query<MemberSearch>, axum::extract::rejection::QueryRejection>,
-) -> Result<ApiResponse<Output<Account>>, ApiError> {
+) -> Result<ApiResponse<UserPage<Account>>, ApiError> {
     let Query(input) = input.map_err(|_| ApiError::BadRequest("Invalid user search"))?;
     let (pagination, search) = input.parse()?;
     let mut users = state
         .services
         .users
-        .list(pagination.before, pagination.limit + 1, search)
+        .list_users(pagination.before, pagination.limit + 1, search)
         .await?;
     let more = users.len() as i64 > pagination.limit;
     users.truncate(pagination.limit as usize);
@@ -49,14 +57,14 @@ pub async fn list(
     } else {
         None
     };
-    Ok(ApiResponse::ok(Output { users, next_cursor }))
+    Ok(ApiResponse::ok(UserPage { users, next_cursor }))
 }
 
-pub async fn lookup(
+pub async fn search_users(
     State(state): State<AppState>,
     Member(actor): Member,
-    input: Result<Query<Lookup>, axum::extract::rejection::QueryRejection>,
-) -> Result<ApiResponse<Output<DirectoryUser>>, ApiError> {
+    input: Result<Query<UserSearch>, axum::extract::rejection::QueryRejection>,
+) -> Result<ApiResponse<UserPage<DirectoryUser>>, ApiError> {
     let extension_manager = actor.require(Permission::UsersView).is_ok()
         && actor.require(Permission::ExtensionsView).is_ok()
         && actor.require(Permission::ExtensionsManage).is_ok();
@@ -93,70 +101,70 @@ pub async fn lookup(
     let users = state
         .services
         .users
-        .lookup(query, limit, input.role_id)
+        .search_users(query, limit, input.role_id)
         .await?;
-    Ok(ApiResponse::ok(Output {
+    Ok(ApiResponse::ok(UserPage {
         users,
         next_cursor: None,
     }))
 }
 
-pub async fn get(
+pub async fn get_user(
     State(state): State<AppState>,
     viewer: Viewer,
     SnowflakePath(id): SnowflakePath,
-) -> Result<ApiResponse<Details>, ApiError> {
+) -> Result<ApiResponse<UserDetails>, ApiError> {
     Ok(ApiResponse::ok(
-        state.services.users.get(&viewer.actor, id).await?,
+        state.services.users.get_user(&viewer.actor, id).await?,
     ))
 }
 
-pub async fn create(
+pub async fn create_user(
     State(state): State<AppState>,
     viewer: Viewer,
-    Json(input): Json<Create>,
-) -> Result<ApiResponse<MailResult>, ApiError> {
+    Json(input): Json<CreateUserInput>,
+) -> Result<ApiResponse<UserMailResult>, ApiError> {
     viewer.actor.require(Permission::UsersCreate)?;
     Ok(ApiResponse::created(
         state
             .services
             .users
-            .create(&viewer.actor.principal, input)
+            .create_user(&viewer.actor.principal, input)
             .await?,
     ))
 }
 
-pub async fn update(
+pub async fn update_user(
     State(state): State<AppState>,
     viewer: Viewer,
     SnowflakePath(id): SnowflakePath,
-    Json(input): Json<Update>,
-) -> Result<ApiResponse<MailResult>, ApiError> {
+    Json(input): Json<UpdateUserInput>,
+) -> Result<ApiResponse<UserMailResult>, ApiError> {
     Ok(ApiResponse::ok(
         state
             .services
             .users
-            .update(&viewer.actor.principal, id, input)
+            .update_user(&viewer.actor.principal, id, input)
             .await?,
     ))
 }
 
-pub async fn send_link(
+pub async fn send_user_account_link(
     State(state): State<AppState>,
     viewer: Viewer,
     SnowflakePath(id): SnowflakePath,
-) -> Result<ApiResponse<MailResult>, ApiError> {
+) -> Result<ApiResponse<UserMailResult>, ApiError> {
     viewer.actor.require(Permission::UsersSendReset)?;
     Ok(ApiResponse::ok(
         state
             .services
             .users
-            .send_link(&viewer.actor.principal, id)
+            .send_user_account_link(&viewer.actor.principal, id)
             .await?,
     ))
 }
 
-pub async fn enable(
+pub async fn enable_user(
     State(state): State<AppState>,
     viewer: Viewer,
     SnowflakePath(id): SnowflakePath,
@@ -164,12 +172,12 @@ pub async fn enable(
     state
         .services
         .users
-        .set_disabled(&viewer.actor.principal, id, false)
+        .set_user_disabled(&viewer.actor.principal, id, false)
         .await?;
     Ok(ApiResponse::ok(()))
 }
 
-pub async fn disable(
+pub async fn disable_user(
     State(state): State<AppState>,
     viewer: Viewer,
     SnowflakePath(id): SnowflakePath,
@@ -177,38 +185,36 @@ pub async fn disable(
     state
         .services
         .users
-        .set_disabled(&viewer.actor.principal, id, true)
+        .set_user_disabled(&viewer.actor.principal, id, true)
         .await?;
     Ok(ApiResponse::ok(()))
 }
 
-#[derive(Deserialize)]
-pub struct DeleteParams {
-    #[serde(default)]
-    pub soft_delete: bool,
-}
-
-pub async fn delete(
+pub async fn delete_user(
     State(state): State<AppState>,
     viewer: Viewer,
     SnowflakePath(id): SnowflakePath,
-    Query(params): Query<DeleteParams>,
+    Query(params): Query<DeleteUserQuery>,
 ) -> Result<ApiResponse<()>, ApiError> {
     state
         .services
         .users
-        .delete(&viewer.actor.principal, id, params.soft_delete)
+        .delete_user(&viewer.actor.principal, id, params.soft_delete)
         .await?;
     Ok(ApiResponse::ok(()))
 }
 
-pub async fn sessions(
+pub async fn list_user_sessions(
     State(state): State<AppState>,
     viewer: Viewer,
     SnowflakePath(id): SnowflakePath,
 ) -> Result<ApiResponse<Vec<Session>>, ApiError> {
     let principal = &viewer.actor.principal;
-    let sessions = state.services.users.sessions(principal, id).await?;
+    let sessions = state
+        .services
+        .users
+        .list_user_sessions(principal, id)
+        .await?;
     let current_id = principal.session()?.session_id;
     Ok(ApiResponse::ok(
         sessions
@@ -218,7 +224,7 @@ pub async fn sessions(
     ))
 }
 
-pub async fn revoke_all(
+pub async fn revoke_all_user_sessions(
     State(state): State<AppState>,
     viewer: Viewer,
     SnowflakePath(id): SnowflakePath,
@@ -226,12 +232,12 @@ pub async fn revoke_all(
     state
         .services
         .users
-        .revoke(&viewer.actor.principal, id, None)
+        .revoke_user_session(&viewer.actor.principal, id, None)
         .await?;
     Ok(ApiResponse::ok(()))
 }
 
-pub async fn revoke(
+pub async fn revoke_user_session(
     State(state): State<AppState>,
     viewer: Viewer,
     path: Result<axum::extract::Path<(i64, i64)>, axum::extract::rejection::PathRejection>,
@@ -244,7 +250,7 @@ pub async fn revoke(
     state
         .services
         .users
-        .revoke(&viewer.actor.principal, id, Some(session))
+        .revoke_user_session(&viewer.actor.principal, id, Some(session))
         .await?;
     Ok(ApiResponse::ok(()))
 }

@@ -6,11 +6,12 @@ use axum::{
 use serde::Deserialize;
 
 const DEFAULT_LIMIT: i64 = 50;
+
 const MAX_LIMIT: i64 = 100;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Input {
+struct PaginationQuery {
     before: Option<String>,
     limit: Option<i64>,
 }
@@ -51,7 +52,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Pagination {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        let Query(input) = Query::<Input>::from_request_parts(parts, state)
+        let Query(input) = Query::<PaginationQuery>::from_request_parts(parts, state)
             .await
             .map_err(|_| ApiError::BadRequest("Invalid pagination query"))?;
 

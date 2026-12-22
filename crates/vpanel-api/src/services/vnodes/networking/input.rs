@@ -1,4 +1,4 @@
-use crate::services::context::Error;
+use crate::services::context::ServiceError;
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
 
@@ -44,19 +44,6 @@ struct Family {
     dhcp_ranges: Vec<String>,
 }
 
-fn enabled() -> bool {
-    true
-}
-
-fn automatic() -> Option<Family> {
-    Some(Family {
-        address: "auto".into(),
-        nat: true,
-        dhcp: true,
-        dhcp_ranges: vec![],
-    })
-}
-
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AddressPoolInput {
@@ -97,33 +84,16 @@ struct Window {
     end: u16,
 }
 
-pub(super) fn name(value: &str, max: usize) -> Result<(), Error> {
-    if value.len() > max
-        || !value
-            .as_bytes()
-            .first()
-            .is_some_and(u8::is_ascii_alphanumeric)
-        || !value
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
-    {
-        return Err(Error::Validation(
-            "Use letters, digits, hyphens or underscores. Start with a letter or digit. Bridges allow 15 characters and pools allow 48.",
-        ));
-    }
-    Ok(())
-}
-
 impl BridgeInput {
-    pub(super) fn validate(&self) -> Result<(), Error> {
+    pub(super) fn validate(&self) -> Result<(), ServiceError> {
         name(&self.name, 15)?;
         if self.description.len() > 512 || self.description.chars().any(char::is_control) {
-            return Err(Error::Validation(
+            return Err(ServiceError::Validation(
                 "Use a single-line description up to 512 bytes",
             ));
         }
         if self.dns_nameservers.len() > 8 || self.blocked_destinations.len() > 64 {
-            return Err(Error::Validation(
+            return Err(ServiceError::Validation(
                 "Use up to 8 DNS servers and 64 blocked destinations",
             ));
         }
@@ -142,7 +112,7 @@ impl BridgeInput {
                                 .is_ok_and(|n| n <= if ipv6 { 128 } else { 32 })
                     });
                 if !valid {
-                    return Err(Error::Validation(if ipv6 {
+                    return Err(ServiceError::Validation(if ipv6 {
                         "Use an IPv6 gateway and prefix such as fd00:44::1/64"
                     } else {
                         "Use an IPv4 gateway and prefix such as 10.44.0.1/24"
@@ -152,7 +122,7 @@ impl BridgeInput {
             if family.dhcp_ranges.len() > 64
                 || (!family.dhcp_ranges.is_empty() && (!family.dhcp || family.address == "auto"))
             {
-                return Err(Error::Validation(
+                return Err(ServiceError::Validation(
                     "Use up to 64 DHCP ranges with DHCP enabled and an explicit subnet",
                 ));
             }
@@ -162,11 +132,11 @@ impl BridgeInput {
 }
 
 impl AddressPoolInput {
-    pub(super) fn validate(&self) -> Result<(), Error> {
+    pub(super) fn validate(&self) -> Result<(), ServiceError> {
         name(&self.name, 48)?;
         name(&self.network, 15)?;
         if !(1..=128).contains(&self.addresses.len()) || self.reserved.len() > 128 {
-            return Err(Error::Validation(
+            return Err(ServiceError::Validation(
                 "Supply 1–128 address ranges and up to 128 reservations",
             ));
         }
@@ -175,7 +145,7 @@ impl AddressPoolInput {
 }
 
 impl PortPoolInput {
-    pub(super) fn validate(&mut self) -> Result<(), Error> {
+    pub(super) fn validate(&mut self) -> Result<(), ServiceError> {
         name(&self.name, 48)?;
         name(&self.network, 15)?;
         for ranges in [&mut self.ports, &mut self.reserved] {
@@ -184,7 +154,7 @@ impl PortPoolInput {
                 || ranges.iter().any(|r| r.start == 0 || r.end < r.start)
                 || ranges.windows(2).any(|w| w[0].end >= w[1].start)
             {
-                return Err(Error::Validation(
+                return Err(ServiceError::Validation(
                     "Use up to 128 non-overlapping ranges between 1 and 65535",
                 ));
             }
@@ -195,7 +165,7 @@ impl PortPoolInput {
             .map(|r| u32::from(r.end - r.start) + 1)
             .sum();
         if !(1..=4096).contains(&count) {
-            return Err(Error::Validation("A pool must contain 1–4096 ports"));
+            return Err(ServiceError::Validation("A pool must contain 1–4096 ports"));
         }
         if self.reserved.iter().any(|r| {
             !self
@@ -203,10 +173,40 @@ impl PortPoolInput {
                 .iter()
                 .any(|p| p.start <= r.start && p.end >= r.end)
         }) {
-            return Err(Error::Validation(
+            return Err(ServiceError::Validation(
                 "Reserved ports must be inside a pool range",
             ));
         }
         Ok(())
     }
+}
+
+pub(super) fn name(value: &str, max: usize) -> Result<(), ServiceError> {
+    if value.len() > max
+        || !value
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric)
+        || !value
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+    {
+        return Err(ServiceError::Validation(
+            "Use letters, digits, hyphens or underscores. Start with a letter or digit. Bridges allow 15 characters and pools allow 48.",
+        ));
+    }
+    Ok(())
+}
+
+fn enabled() -> bool {
+    true
+}
+
+fn automatic() -> Option<Family> {
+    Some(Family {
+        address: "auto".into(),
+        nat: true,
+        dhcp: true,
+        dhcp_ranges: vec![],
+    })
 }

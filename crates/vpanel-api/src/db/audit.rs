@@ -37,7 +37,10 @@ pub struct Record {
     pub created_at: DateTime<Utc>,
 }
 
-pub async fn record(transaction: &mut Transaction<'_>, event: Event) -> Result<(), sqlx::Error> {
+pub async fn record_audit_event(
+    transaction: &mut Transaction<'_>,
+    event: Event,
+) -> Result<(), sqlx::Error> {
     sqlx::query(
         r#"
         INSERT INTO access_audit_log (id, actor_id, target_user_id, role_id, action, metadata)
@@ -56,7 +59,7 @@ pub async fn record(transaction: &mut Transaction<'_>, event: Event) -> Result<(
     Ok(())
 }
 
-pub async fn list(
+pub async fn list_audit_events(
     pool: &PgPool,
     before: Option<i64>,
     limit: i64,

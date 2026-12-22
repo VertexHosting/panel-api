@@ -1,9 +1,9 @@
 use super::{
-    context::{Change, Error, ServiceContext},
+    context::{AuditEvent, ServiceContext, ServiceError},
     sessions::Principal,
 };
 use crate::{
-    db::themes::{self, Asset, File, Summary},
+    db::themes::{self, ThemeAsset, ThemeFile, ThemeSummary},
     permissions::Permission,
 };
 use serde_json::json;
@@ -18,60 +18,71 @@ impl ThemeService {
         Self { context }
     }
 
-    pub async fn list(&self) -> Result<Vec<Summary>, Error> {
-        Ok(themes::list(self.context.pool()).await?)
+    pub async fn list_themes(&self) -> Result<Vec<ThemeSummary>, ServiceError> {
+        Ok(themes::list_themes(self.context.pool()).await?)
     }
 
-    pub async fn file(&self, id: i64) -> Result<File, Error> {
-        themes::file(self.context.pool(), id)
+    pub async fn get_theme_file(&self, id: i64) -> Result<ThemeFile, ServiceError> {
+        themes::get_theme_file(self.context.pool(), id)
             .await?
-            .ok_or(Error::NotFound("Theme not found"))
+            .ok_or(ServiceError::NotFound("Theme not found"))
     }
 
-    pub async fn in_use(&self, id: i64) -> Result<bool, Error> {
-        Ok(themes::in_use(self.context.pool(), id).await?)
+    pub async fn theme_in_use(&self, id: i64) -> Result<bool, ServiceError> {
+        Ok(themes::theme_in_use(self.context.pool(), id).await?)
     }
 
-    pub async fn stylesheet(&self, id: i64) -> Result<String, Error> {
-        themes::stylesheet(self.context.pool(), id)
+    pub async fn get_theme_stylesheet(&self, id: i64) -> Result<String, ServiceError> {
+        themes::get_theme_stylesheet(self.context.pool(), id)
             .await?
-            .ok_or(Error::NotFound("No published stylesheet"))
+            .ok_or(ServiceError::NotFound("No published stylesheet"))
     }
 
-    pub async fn asset(&self, id: i64, path: &str) -> Result<Asset, Error> {
-        themes::asset(self.context.pool(), id, path)
+    pub async fn get_theme_asset(&self, id: i64, path: &str) -> Result<ThemeAsset, ServiceError> {
+        themes::get_theme_asset(self.context.pool(), id, path)
             .await?
-            .ok_or(Error::NotFound("No published asset"))
+            .ok_or(ServiceError::NotFound("No published asset"))
     }
 
-    pub async fn preview(&self, id: i64) -> Result<Vec<vertex_theme::css::Part>, Error> {
-        let css = themes::preview(self.context.pool(), id)
+    pub async fn preview_theme(
+        &self,
+        id: i64,
+    ) -> Result<Vec<vertex_theme::css::Part>, ServiceError> {
+        let css = themes::preview_theme(self.context.pool(), id)
             .await?
-            .ok_or(Error::NotFound("Theme not found"))?;
+            .ok_or(ServiceError::NotFound("Theme not found"))?;
         vertex_theme::css::parse(&css)
-            .map_err(|_| Error::Validation("Cannot preview the stored stylesheet"))
+            .map_err(|_| ServiceError::Validation("Cannot preview the stored stylesheet"))
     }
 
-    pub async fn preview_asset(&self, id: i64, path: &str) -> Result<Asset, Error> {
-        themes::preview_asset(self.context.pool(), id, path)
+    pub async fn get_theme_preview_asset(
+        &self,
+        id: i64,
+        path: &str,
+    ) -> Result<ThemeAsset, ServiceError> {
+        themes::get_theme_preview_asset(self.context.pool(), id, path)
             .await?
-            .ok_or(Error::NotFound("Asset not found"))
+            .ok_or(ServiceError::NotFound("Asset not found"))
     }
 
-    pub async fn import(
+    pub async fn import_theme(
         &self,
         user: &Principal,
         filename: &str,
         package: &[u8],
         theme: Theme,
-    ) -> Result<String, Error> {
+    ) -> Result<String, ServiceError> {
         let id = self.context.next_id()?;
-        let (mut tx, actor) = self.context.begin(user, Permission::ThemesImport).await?;
+        let (mut tx, actor) = self
+            .context
+            .access
+            .begin_admin_transaction(user, Permission::ThemesImport)
+            .await?;
         actor.require(Permission::ThemesView)?;
         actor.require(Permission::PanelConfigView)?;
 
-        themes::insert(&mut tx, id, filename, package, &theme).await?;
-        self.context.record(&mut tx, Change {
+        themes::insert_theme(&mut tx, id, filename, package, &theme).await?;
+        self.context.record_audit_event(&mut tx, AuditEvent {
             actor: *user,
             resource: "theme",
             resource_id: id,
@@ -82,7 +93,7 @@ impl ThemeService {
         Ok(id.to_string())
     }
 
-    pub async fn replace(
+    pub async fn replace_theme(
         &self,
         user: &Principal,
         id: i64,
@@ -90,19 +101,23 @@ impl ThemeService {
         filename: &str,
         package: &[u8],
         theme: &Theme,
-    ) -> Result<(), Error> {
-        let (mut tx, actor) = self.context.begin(user, Permission::ThemesUpdate).await?;
+    ) -> Result<(), ServiceError> {
+        let (mut tx, actor) = self
+            .context
+            .access
+            .begin_admin_transaction(user, Permission::ThemesUpdate)
+            .await?;
         actor.require(Permission::PanelConfigView)?;
         actor.require(Permission::ThemesView)?;
         actor.require(Permission::ThemesImport)?;
         actor.require(Permission::ThemesExport)?;
 
-        if !themes::replace(&mut tx, id, expected, filename, package, theme).await? {
-            return Err(Error::Conflict(
+        if !themes::replace_theme(&mut tx, id, expected, filename, package, theme).await? {
+            return Err(ServiceError::Conflict(
                 "The theme changed or is in use. Reopen it or save a copy.",
             ));
         }
-        self.context.record(&mut tx, Change {
+        self.context.record_audit_event(&mut tx, AuditEvent {
             actor: *user,
             resource: "theme",
             resource_id: id,
@@ -113,18 +128,22 @@ impl ThemeService {
         Ok(())
     }
 
-    pub async fn delete(&self, user: &Principal, id: i64) -> Result<(), Error> {
-        let (mut tx, actor) = self.context.begin(user, Permission::ThemesDelete).await?;
+    pub async fn delete_theme(&self, user: &Principal, id: i64) -> Result<(), ServiceError> {
+        let (mut tx, actor) = self
+            .context
+            .access
+            .begin_admin_transaction(user, Permission::ThemesDelete)
+            .await?;
         actor.require(Permission::ThemesView)?;
         actor.require(Permission::PanelConfigView)?;
 
-        let name = themes::delete(&mut tx, id)
+        let name = themes::delete_theme(&mut tx, id)
             .await?
-            .ok_or(Error::NotFound("Theme not found"))?;
+            .ok_or(ServiceError::NotFound("Theme not found"))?;
         self.context
-            .record(
+            .record_audit_event(
                 &mut tx,
-                Change {
+                AuditEvent {
                     actor: *user,
                     resource: "theme",
                     resource_id: id,

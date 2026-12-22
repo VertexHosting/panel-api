@@ -1,7 +1,7 @@
 use crate::{
-    db::auth::{self, panel_api_keys, sessions, users},
+    db::{panel_api_keys, sessions, users},
     security::tokens,
-    services::{accounts::ensure_available, error::Error},
+    services::auth::AuthError,
 };
 use sqlx::PgPool;
 
@@ -20,11 +20,16 @@ pub enum Principal {
     PanelKey(i64),
 }
 
+#[derive(Clone)]
+pub struct SessionService {
+    pool: PgPool,
+}
+
 impl Principal {
-    pub fn session(self) -> Result<UserSession, crate::services::access::Error> {
+    pub fn session(self) -> Result<UserSession, crate::services::access::AccessError> {
         match self {
             Self::User(user) => Ok(user),
-            Self::PanelKey(_) => Err(crate::services::access::Error::Forbidden(
+            Self::PanelKey(_) => Err(crate::services::access::AccessError::Forbidden(
                 "A user account is required",
             )),
         }
@@ -45,58 +50,57 @@ impl Principal {
     }
 }
 
-#[derive(Clone)]
-pub struct SessionService {
-    pool: PgPool,
-}
-
 impl SessionService {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
 
-    pub async fn authenticate(&self, token: &str, bearer: bool) -> Result<Login, Error> {
+    pub async fn authenticate(&self, token: &str, bearer: bool) -> Result<Login, AuthError> {
         if bearer && let Some(hash) = tokens::panel_api_key_hash(token) {
-            return panel_api_keys::authenticate(&self.pool, &hash)
+            return panel_api_keys::authenticate_panel_api_key(&self.pool, &hash)
                 .await?
                 .map(Login::PanelKey)
-                .ok_or(Error::Unauthorized);
+                .ok_or(AuthError::Unauthorized);
         }
         let (hash, api_key) = match tokens::session_hash(token) {
             Some(hash) => (hash, false),
             None if bearer => (
-                tokens::api_key_hash(token).ok_or(Error::Unauthorized)?,
+                tokens::api_key_hash(token).ok_or(AuthError::Unauthorized)?,
                 true,
             ),
-            None => return Err(Error::Unauthorized),
+            None => return Err(AuthError::Unauthorized),
         };
-        sessions::authenticate(&self.pool, &hash, api_key)
+        sessions::authenticate_session(&self.pool, &hash, api_key)
             .await?
             .map(Login::User)
-            .ok_or(Error::Unauthorized)
+            .ok_or(AuthError::Unauthorized)
     }
 
-    pub async fn list(&self, principal: &Principal) -> Result<Vec<Session>, Error> {
-        Ok(sessions::list(&self.pool, principal.session()?.user_id).await?)
+    pub async fn list_sessions(&self, principal: &Principal) -> Result<Vec<Session>, AuthError> {
+        Ok(sessions::list_sessions(&self.pool, principal.session()?.user_id).await?)
     }
 
-    pub async fn revoke(&self, principal: &Principal, session_id: i64) -> Result<(), Error> {
+    pub async fn revoke_session(
+        &self,
+        principal: &Principal,
+        session_id: i64,
+    ) -> Result<(), AuthError> {
         let deleted =
-            sessions::delete_one(&self.pool, principal.session()?.user_id, session_id).await?;
+            sessions::delete_session(&self.pool, principal.session()?.user_id, session_id).await?;
 
         if !deleted {
-            return Err(Error::SessionNotFound);
+            return Err(AuthError::SessionNotFound);
         }
 
         Ok(())
     }
 
-    pub async fn revoke_all(&self, principal: &Principal) -> Result<(), Error> {
-        let mut transaction = auth::begin(&self.pool).await?;
-        let user = users::lock(&mut transaction, principal.session()?.user_id)
+    pub async fn revoke_all_sessions(&self, principal: &Principal) -> Result<(), AuthError> {
+        let mut transaction = self.pool.begin().await?;
+        let user = users::lock_user(&mut transaction, principal.session()?.user_id)
             .await?
-            .ok_or(Error::Unauthorized)?;
-        ensure_available(&user)?;
+            .ok_or(AuthError::Unauthorized)?;
+        user.ensure_account_available()?;
 
         sessions::revoke_logins(&mut transaction, principal.session()?.user_id).await?;
         transaction.commit().await?;

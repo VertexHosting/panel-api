@@ -1,5 +1,5 @@
 #[derive(Debug, thiserror::Error)]
-pub enum Error {
+pub enum AccessError {
     #[error("{0}")]
     Validation(&'static str),
 
@@ -19,10 +19,10 @@ pub enum Error {
     Database(#[source] sqlx::Error),
 
     #[error(transparent)]
-    Bitfield(#[from] crate::permissions::Error),
+    Bitfield(#[from] crate::permissions::PermissionError),
 
     #[error("Stored permissions are invalid")]
-    StoredPermissions(#[source] crate::permissions::Error),
+    StoredPermissions(#[source] crate::permissions::PermissionError),
 
     #[error("Stored role kind is invalid")]
     StoredRoleKind,
@@ -37,7 +37,7 @@ pub enum Error {
     Ids(#[from] crate::services::ids::IdError),
 }
 
-impl From<sqlx::Error> for Error {
+impl From<sqlx::Error> for AccessError {
     fn from(error: sqlx::Error) -> Self {
         if error
             .as_database_error()

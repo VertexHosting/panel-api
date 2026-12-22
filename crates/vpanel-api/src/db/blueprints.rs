@@ -5,7 +5,7 @@ use sqlx::PgPool;
 use vertex_blueprint::Blueprint;
 
 #[derive(sqlx::FromRow, Serialize)]
-pub struct Summary {
+pub struct BlueprintSummary {
     pub id: String,
     pub identifier: String,
     pub version: String,
@@ -17,19 +17,19 @@ pub struct Summary {
 }
 
 #[derive(sqlx::FromRow)]
-pub struct File {
+pub struct BlueprintFile {
     pub sha256: String,
     pub filename: String,
     pub package: Vec<u8>,
 }
 
 // Keep the archive out of directory queries, including searches and pagination.
-pub async fn list(
+pub async fn list_blueprints(
     pool: &PgPool,
     before: Option<i64>,
     limit: i64,
     search: &str,
-) -> Result<Vec<Summary>, sqlx::Error> {
+) -> Result<Vec<BlueprintSummary>, sqlx::Error> {
     sqlx::query_as(
         "SELECT id::text, identifier, version, name, filename, size_bytes, sha256, created_at
          FROM blueprints
@@ -48,21 +48,24 @@ pub async fn list(
     .await
 }
 
-pub async fn file(pool: &PgPool, id: i64) -> Result<Option<File>, sqlx::Error> {
+pub async fn get_blueprint_file(
+    pool: &PgPool,
+    id: i64,
+) -> Result<Option<BlueprintFile>, sqlx::Error> {
     sqlx::query_as("SELECT filename, sha256, package FROM blueprints WHERE id = $1")
         .bind(id)
         .fetch_optional(pool)
         .await
 }
 
-pub async fn insert(
+pub async fn insert_blueprint(
     tx: &mut Transaction<'_>,
     id: i64,
     uploaded_by: Option<i64>,
     info: &Blueprint,
     filename: &str,
     package: &[u8],
-) -> Result<Summary, sqlx::Error> {
+) -> Result<BlueprintSummary, sqlx::Error> {
     sqlx::query_as(
         "INSERT INTO blueprints (id, uploaded_by, identifier, version, name, filename, package)
          VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -79,14 +82,14 @@ pub async fn insert(
     .await
 }
 
-pub async fn replace(
+pub async fn replace_blueprint(
     tx: &mut Transaction<'_>,
     id: i64,
     expected_sha256: &str,
     info: &Blueprint,
     filename: &str,
     package: &[u8],
-) -> Result<Option<Summary>, sqlx::Error> {
+) -> Result<Option<BlueprintSummary>, sqlx::Error> {
     sqlx::query_as(
         "UPDATE blueprints
          SET identifier = $3, version = $4, name = $5, filename = $6, package = $7
@@ -104,7 +107,10 @@ pub async fn replace(
     .await
 }
 
-pub async fn delete(tx: &mut Transaction<'_>, id: i64) -> Result<Option<Summary>, sqlx::Error> {
+pub async fn delete_blueprint(
+    tx: &mut Transaction<'_>,
+    id: i64,
+) -> Result<Option<BlueprintSummary>, sqlx::Error> {
     sqlx::query_as(
         "DELETE FROM blueprints WHERE id = $1
          RETURNING id::text, identifier, version, name, filename, size_bytes, sha256, created_at",

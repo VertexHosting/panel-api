@@ -42,8 +42,10 @@ other provider.
 
 When an administrator turns email off, requests for new email links return 403
 before replacing existing tokens. Registration and account changes that require
-email verification cannot complete. Sign-in for verified accounts and links
-already issued continue to work. Reactivating a provider resumes new requests.
+email verification cannot complete. Verified users can still sign in. New IP
+checks pause and no new addresses are remembered from these sign-ins. Already
+issued links still work. Reactivating a provider resumes the checks. A delivery
+failure with a provider enabled does not bypass verification.
 
 The sender must be permitted by your provider. HTTPS is required for the
 frontend URL except on localhost. CORS allows the configured frontend origin,
@@ -55,7 +57,9 @@ Authorization and Content-Type headers, and the methods used by these routes.
 | --- | --- | --- | --- |
 | POST | `/auth/setup` | `token`, `password` | Verifies the invited address and sets the first password |
 | POST | `/auth/register` | `username`, `name`, `email`, `password`, optional `accepted_tos_version` | Creates an unverified account and queues email; returns 202 |
-| POST | `/auth/login` | `email`, `password` | Requires verified email; returns a bearer token, session ID and expiry |
+| POST | `/auth/login` | `email`, `password` | Requires verified email and checks the sign-in IP before issuing a session |
+| POST | `/auth/recognize-ip/review` | `token` | Returns the original IP address for review without approving it |
+| POST | `/auth/recognize-ip` | `token` | Approves the original IP address once. Sign in again to create a session |
 | POST | `/auth/verify-email` | `token` | Consumes an email verification token |
 | POST | `/auth/resend-verification` | `email` | Replaces the pending verification token; returns generic 202 |
 | POST | `/auth/forgot-password` | `email` | Issues a reset token for eligible verified accounts; returns generic 202 |
@@ -67,6 +71,19 @@ Open registration returns the same generic response for an existing email. Usern
 conflicts return 409. Recovery responses do not disclose whether an account is
 missing, disabled, deleted or ineligible. Incorrect credentials return 401;
 correct credentials for an unverified account return 403.
+
+With email enabled, a correct password from a new IP queues a one-hour
+approval link and returns 403 with `data.reason = "unrecognized_ip"`. No
+session or cookie is issued. Another attempt within one minute returns 429
+with `data.reason = "login_email_cooldown"` and preserves the existing link.
+After a minute, a new request replaces the previous link for that account.
+
+Addresses are scoped to one account and expire after 30 days without a
+successful password login from that address. Changing a password or email,
+disabling an account or deleting it clears trusted addresses and pending
+approvals. Existing sessions are unaffected by rollout. The first password
+sign-in after upgrading requires approval because previous sessions are
+never imported into the trusted address list.
 
 Usernames contain 2–100 ASCII letters, numbers, dots, underscores or hyphens.
 Names contain 3–200 characters. Passwords contain at least 15 characters and at
@@ -103,11 +120,17 @@ The frontend needs pages at these paths relative to the saved frontend URL.
 - `auth/verify-email#token=...`
 - `auth/reset-password#token=...`
 - `auth/verify-email-change#token=...`
+- `auth/recognize-ip#token=...`
 
 Read the token from the URL fragment, remove it from browser history, and POST it
 to the corresponding API route. The API does not consume tokens on GET requests,
 so email scanners cannot consume a link merely by visiting it. A fragment keeps
 the token out of ordinary frontend HTTP access logs and referrers.
+
+For IP approval, call the review route first. Show the returned IP and wait
+for an explicit confirmation before posting the token to `/auth/recognize-ip`.
+The link can be opened on a different network. Only the original sign-in IP
+stored alongside the token can be approved.
 
 An email-only invitation uses the verification slot for an unverified account
 with no password. Only setup can consume it. Resending verification for that
@@ -267,6 +290,8 @@ Rate limits are backed by PostgreSQL and shared across API processes:
 | --- | --- |
 | Registration | 5 per IP per hour |
 | Login | 30 per IP and 10 per email per 15 minutes |
+| New IP email | One per minute per account while an approval is pending |
+| Sign-in review and approval | 30 per IP per route per 15 minutes |
 | Resend / forgot password | 10 per IP per route and 3 per email per purpose per 15 minutes |
 | Email confirmation | 30 per IP per route per 15 minutes |
 | Reset password | 10 per IP per 15 minutes |
@@ -278,9 +303,24 @@ Expired rate-limit keys are cleaned in bounded batches. Four password workers
 bound Argon2's concurrent resource usage; hashing runs outside Tokio's I/O workers.
 Responses use 429 when a rate limit or password-worker limit is reached.
 
-IP addresses come from the TCP peer. Forwarded-IP headers are deliberately ignored;
-behind a reverse proxy, IP limits and session IPs reflect the proxy until trusted
-proxy handling is explicitly configured. The user agent is untrusted display metadata.
+## Client IP addresses
+
+The API uses the TCP peer by default. For a local Caddy proxy connecting to the
+API over IPv4 loopback, set `TRUSTED_PROXIES=127.0.0.1` in the API environment
+and restart each API replica. Keep the listener private. Leave this setting
+empty for direct access. Do not trust addresses shared with untrusted clients.
+
+The setting accepts comma-separated IP addresses and CIDRs. For trusted peers,
+the API walks `X-Forwarded-For` from right to left until it reaches the first
+untrusted address. A missing, malformed or entirely trusted chain fails the
+request. Configure proxies to overwrite or append the real connecting address.
+If another proxy such as Cloudflare sits in front of Caddy, configure Caddy
+to trust only that provider's proxy networks and pass the resolved client IP
+using `header_up X-Forwarded-For {client_ip}`, or configure the full trusted
+chain on the API. Check the IP shown in Sessions before rollout.
+
+IP addresses can be shared or change over time. This check is an additional
+login precaution. The password is still required.
 
 ## Storage and future authentication methods
 
@@ -289,8 +329,8 @@ verification tokens contain 32 cryptographically random bytes; PostgreSQL stores
 only their SHA-256 digests. Account mutations lock the user before changing
 credentials, sessions or verification tokens to serialize concurrent operations.
 
-`verification_tokens.purpose` currently supports `verify_email`, `reset_password`
-and `change_email`. Session and verification rows use snowflake primary keys.
+`verification_tokens.purpose` supports `verify_email`, `reset_password`,
+`change_email` and `verify_ip`. Session and verification rows use snowflake primary keys.
 Password hashes are nullable to leave room for future passwordless accounts;
 registration still requires a password and password login rejects accounts without
 one. Password verification, action tokens, session issuance and HTTP transport

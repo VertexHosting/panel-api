@@ -1,7 +1,7 @@
 pub mod editor;
 
 use crate::{
-    db::themes::{Asset, Summary},
+    db::themes::{ThemeAsset, ThemeSummary},
     extractors::{path::SnowflakePath, permissions::Require},
     permissions::Permission,
     response::{ApiError, ApiResponse},
@@ -17,15 +17,128 @@ use std::time::Duration;
 use tokio::{sync::Semaphore, time::timeout};
 use vertex_theme::{MAX_PACKAGE_BYTES, Theme};
 
-type Viewer = Require<{ Permission::ThemesView as u16 }>;
-type AssetPath = Result<Path<(i64, String)>, PathRejection>;
 static IMPORTS: Semaphore = Semaphore::const_new(2);
 
-pub async fn list(
+type Viewer = Require<{ Permission::ThemesView as u16 }>;
+
+type AssetPath = Result<Path<(i64, String)>, PathRejection>;
+
+pub async fn list_themes(
     State(state): State<AppState>,
     _: Viewer,
-) -> Result<ApiResponse<Vec<Summary>>, ApiError> {
-    Ok(ApiResponse::ok(state.services.themes.list().await?))
+) -> Result<ApiResponse<Vec<ThemeSummary>>, ApiError> {
+    Ok(ApiResponse::ok(state.services.themes.list_themes().await?))
+}
+
+pub async fn import_theme(
+    State(state): State<AppState>,
+    user: Viewer,
+    request: Request,
+) -> Result<ApiResponse<String>, ApiError> {
+    user.actor.require(Permission::ThemesImport)?;
+    let (filename, package, theme) = checked_upload(request).await?;
+    let id = state
+        .services
+        .themes
+        .import_theme(&user.actor.principal, &filename, &package, theme)
+        .await?;
+    Ok(ApiResponse::created(id))
+}
+
+pub async fn download_theme(
+    State(state): State<AppState>,
+    user: Viewer,
+    SnowflakePath(id): SnowflakePath,
+) -> Result<impl IntoResponse, ApiError> {
+    user.actor.require(Permission::ThemesExport)?;
+    let file = state.services.themes.get_theme_file(id).await?;
+    let filename = url::form_urlencoded::byte_serialize(file.filename.as_bytes())
+        .collect::<String>()
+        .replace('+', "%20");
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/octet-stream".to_owned()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"theme.vpt\"; filename*=UTF-8''{filename}"),
+            ),
+        ],
+        file.package,
+    ))
+}
+
+pub async fn delete_theme(
+    State(state): State<AppState>,
+    user: Viewer,
+    SnowflakePath(id): SnowflakePath,
+) -> Result<ApiResponse<()>, ApiError> {
+    state
+        .services
+        .themes
+        .delete_theme(&user.actor.principal, id)
+        .await?;
+    Ok(ApiResponse::ok(()))
+}
+
+pub async fn preview_theme(
+    State(state): State<AppState>,
+    _: Viewer,
+    SnowflakePath(id): SnowflakePath,
+) -> Result<ApiResponse<Vec<vertex_theme::css::Part>>, ApiError> {
+    Ok(ApiResponse::ok(
+        state.services.themes.preview_theme(id).await?,
+    ))
+}
+
+pub async fn get_theme_thumbnail(
+    State(state): State<AppState>,
+    _: Viewer,
+    SnowflakePath(id): SnowflakePath,
+) -> Result<impl IntoResponse, ApiError> {
+    Ok(content(
+        state
+            .services
+            .themes
+            .get_theme_preview_asset(id, "preview.png")
+            .await?,
+    ))
+}
+
+pub async fn get_theme_preview_asset(
+    State(state): State<AppState>,
+    _: Viewer,
+    path: AssetPath,
+) -> Result<impl IntoResponse, ApiError> {
+    let Path((id, path)) = path.map_err(|_| ApiError::BadRequest("Invalid asset path"))?;
+    Ok(content(
+        state
+            .services
+            .themes
+            .get_theme_preview_asset(id, &format!("assets/{path}"))
+            .await?,
+    ))
+}
+
+pub async fn get_theme_stylesheet(
+    State(state): State<AppState>,
+    SnowflakePath(id): SnowflakePath,
+) -> Result<impl IntoResponse, ApiError> {
+    let css = state.services.themes.get_theme_stylesheet(id).await?;
+    Ok(([(header::CONTENT_TYPE, "text/css; charset=utf-8")], css))
+}
+
+pub async fn get_theme_asset(
+    State(state): State<AppState>,
+    path: AssetPath,
+) -> Result<impl IntoResponse, ApiError> {
+    let Path((id, path)) = path.map_err(|_| ApiError::BadRequest("Invalid asset path"))?;
+    Ok(content(
+        state
+            .services
+            .themes
+            .get_theme_asset(id, &format!("assets/{path}"))
+            .await?,
+    ))
 }
 
 fn upload_error(error: multer::Error) -> ApiError {
@@ -74,21 +187,6 @@ async fn read_upload(request: Request) -> Result<(String, axum::body::Bytes), Ap
     Ok((filename, bytes))
 }
 
-pub async fn import(
-    State(state): State<AppState>,
-    user: Viewer,
-    request: Request,
-) -> Result<ApiResponse<String>, ApiError> {
-    user.actor.require(Permission::ThemesImport)?;
-    let (filename, package, theme) = checked_upload(request).await?;
-    let id = state
-        .services
-        .themes
-        .import(&user.actor.principal, &filename, &package, theme)
-        .await?;
-    Ok(ApiResponse::created(id))
-}
-
 async fn checked_upload(request: Request) -> Result<(String, axum::body::Bytes, Theme), ApiError> {
     let slot = IMPORTS.try_acquire().map_err(|_| ApiError::Unavailable)?;
     let (filename, package) = timeout(Duration::from_secs(60), read_upload(request))
@@ -104,100 +202,6 @@ async fn checked_upload(request: Request) -> Result<(String, axum::body::Bytes, 
     Ok((filename, package, theme))
 }
 
-pub async fn download(
-    State(state): State<AppState>,
-    user: Viewer,
-    SnowflakePath(id): SnowflakePath,
-) -> Result<impl IntoResponse, ApiError> {
-    user.actor.require(Permission::ThemesExport)?;
-    let file = state.services.themes.file(id).await?;
-    let filename = url::form_urlencoded::byte_serialize(file.filename.as_bytes())
-        .collect::<String>()
-        .replace('+', "%20");
-    Ok((
-        [
-            (header::CONTENT_TYPE, "application/octet-stream".to_owned()),
-            (
-                header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"theme.vpt\"; filename*=UTF-8''{filename}"),
-            ),
-        ],
-        file.package,
-    ))
-}
-
-pub async fn delete(
-    State(state): State<AppState>,
-    user: Viewer,
-    SnowflakePath(id): SnowflakePath,
-) -> Result<ApiResponse<()>, ApiError> {
-    state
-        .services
-        .themes
-        .delete(&user.actor.principal, id)
-        .await?;
-    Ok(ApiResponse::ok(()))
-}
-
-pub async fn preview(
-    State(state): State<AppState>,
-    _: Viewer,
-    SnowflakePath(id): SnowflakePath,
-) -> Result<ApiResponse<Vec<vertex_theme::css::Part>>, ApiError> {
-    Ok(ApiResponse::ok(state.services.themes.preview(id).await?))
-}
-
-pub async fn thumbnail(
-    State(state): State<AppState>,
-    _: Viewer,
-    SnowflakePath(id): SnowflakePath,
-) -> Result<impl IntoResponse, ApiError> {
-    Ok(content(
-        state
-            .services
-            .themes
-            .preview_asset(id, "preview.png")
-            .await?,
-    ))
-}
-
-pub async fn preview_asset(
-    State(state): State<AppState>,
-    _: Viewer,
-    path: AssetPath,
-) -> Result<impl IntoResponse, ApiError> {
-    let Path((id, path)) = path.map_err(|_| ApiError::BadRequest("Invalid asset path"))?;
-    Ok(content(
-        state
-            .services
-            .themes
-            .preview_asset(id, &format!("assets/{path}"))
-            .await?,
-    ))
-}
-
-pub async fn stylesheet(
-    State(state): State<AppState>,
-    SnowflakePath(id): SnowflakePath,
-) -> Result<impl IntoResponse, ApiError> {
-    let css = state.services.themes.stylesheet(id).await?;
-    Ok(([(header::CONTENT_TYPE, "text/css; charset=utf-8")], css))
-}
-
-pub async fn asset(
-    State(state): State<AppState>,
-    path: AssetPath,
-) -> Result<impl IntoResponse, ApiError> {
-    let Path((id, path)) = path.map_err(|_| ApiError::BadRequest("Invalid asset path"))?;
-    Ok(content(
-        state
-            .services
-            .themes
-            .asset(id, &format!("assets/{path}"))
-            .await?,
-    ))
-}
-
-fn content(asset: Asset) -> impl IntoResponse {
+fn content(asset: ThemeAsset) -> impl IntoResponse {
     ([(header::CONTENT_TYPE, asset.mime)], asset.content)
 }

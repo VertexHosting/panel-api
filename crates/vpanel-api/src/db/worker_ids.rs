@@ -8,7 +8,7 @@ pub struct Lease {
     pub reserved_until_ms: i64,
 }
 
-pub async fn acquire(pool: &PgPool) -> Result<Option<Lease>, sqlx::Error> {
+pub async fn acquire_worker_id(pool: &PgPool) -> Result<Option<Lease>, sqlx::Error> {
     sqlx::query_as(
         r#"
         WITH candidate AS (
@@ -42,7 +42,7 @@ pub async fn acquire(pool: &PgPool) -> Result<Option<Lease>, sqlx::Error> {
     .await
 }
 
-pub async fn renew(
+pub async fn renew_worker_id(
     pool: &PgPool,
     worker_id: i16,
     owner_id: &str,
@@ -68,7 +68,11 @@ pub async fn renew(
     .await
 }
 
-pub async fn release(pool: &PgPool, worker_id: i16, owner_id: &str) -> Result<(), sqlx::Error> {
+pub async fn release_worker_id(
+    pool: &PgPool,
+    worker_id: i16,
+    owner_id: &str,
+) -> Result<(), sqlx::Error> {
     // Preserve the timestamp reservation across shutdown and worker reuse.
     sqlx::query(
         r#"

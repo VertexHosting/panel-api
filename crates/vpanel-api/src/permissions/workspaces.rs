@@ -4,7 +4,7 @@ use super::{
     Bitfield,
     Permission::{self, *},
 };
-use crate::services::access::Error;
+use crate::services::access::AccessError;
 
 pub const RENAME: u16 = 160;
 pub const MEMBERS: u16 = 161;
@@ -50,6 +50,21 @@ const OPT_IN: &[Permission] = &[
     InstancesBackupsDelete,
 ];
 
+const DEPENDENCIES: &[(Permission, Permission)] = &[
+    (InstancesFilesWrite, InstancesFilesRead),
+    (InstancesBackupsCreate, InstancesBackupsView),
+    (InstancesBackupsCreate, InstancesFilesRead),
+    (InstancesBackupsDownload, InstancesBackupsView),
+    (InstancesBackupsDownload, InstancesFilesRead),
+    (InstancesBackupsRestore, InstancesBackupsView),
+    (InstancesBackupsRestore, InstancesFilesWrite),
+    (InstancesBackupsDelete, InstancesBackupsView),
+    (InstancesAgentManage, InstancesAgentView),
+    (InstancesAppsManage, InstancesAppsView),
+    (InstancesAppsPower, InstancesAppsView),
+    (InstancesAppsConsole, InstancesAppsView),
+];
+
 pub fn supports(permission: Permission) -> bool {
     DEFAULT_GUEST
         .iter()
@@ -87,18 +102,18 @@ pub fn all() -> Bitfield {
     mask
 }
 
-pub fn validate(mask: &Bitfield) -> Result<(), Error> {
+pub fn validate(mask: &Bitfield) -> Result<(), AccessError> {
     if !all().contains_all(mask) {
-        return Err(Error::Validation("Unknown workspace permissions"));
+        return Err(AccessError::Validation("Unknown workspace permissions"));
     }
     if mask.intersects(&guest()) && !mask.contains(InstancesView) {
-        return Err(Error::Validation(
+        return Err(AccessError::Validation(
             "Guest permissions require instance visibility",
         ));
     }
     for &(action, read) in DEPENDENCIES {
         if mask.contains(action) && !mask.contains(read) {
-            return Err(Error::Validation(
+            return Err(AccessError::Validation(
                 "Include the corresponding view permission",
             ));
         }
@@ -108,27 +123,12 @@ pub fn validate(mask: &Bitfield) -> Result<(), Error> {
         .any(|bit| mask.contains_bit(*bit))
         && !mask.contains_bit(MEMBERS)
     {
-        return Err(Error::Validation(
+        return Err(AccessError::Validation(
             "Managing members requires member visibility",
         ));
     }
     Ok(())
 }
-
-const DEPENDENCIES: &[(Permission, Permission)] = &[
-    (InstancesFilesWrite, InstancesFilesRead),
-    (InstancesBackupsCreate, InstancesBackupsView),
-    (InstancesBackupsCreate, InstancesFilesRead),
-    (InstancesBackupsDownload, InstancesBackupsView),
-    (InstancesBackupsDownload, InstancesFilesRead),
-    (InstancesBackupsRestore, InstancesBackupsView),
-    (InstancesBackupsRestore, InstancesFilesWrite),
-    (InstancesBackupsDelete, InstancesBackupsView),
-    (InstancesAgentManage, InstancesAgentView),
-    (InstancesAppsManage, InstancesAppsView),
-    (InstancesAppsPower, InstancesAppsView),
-    (InstancesAppsConsole, InstancesAppsView),
-];
 
 pub fn effective(base: &Bitfield, allowed: &Bitfield, denied: &Bitfield) -> Bitfield {
     let mut mask = base.clone();

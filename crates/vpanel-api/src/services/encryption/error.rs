@@ -1,5 +1,5 @@
 #[derive(Debug, thiserror::Error)]
-pub enum Error {
+pub enum EncryptionError {
     #[error("Could not obtain an encryption nonce")]
     Random(#[from] getrandom::Error),
 

@@ -3,7 +3,7 @@ use crate::db::Transaction;
 // One transaction lock serializes hierarchy, membership and protected-account mutations.
 const ACCESS_LOCK: i64 = 0x5650_414E_524F_4C45;
 
-pub async fn lock(transaction: &mut Transaction<'_>) -> Result<(), sqlx::Error> {
+pub async fn lock_access(transaction: &mut Transaction<'_>) -> Result<(), sqlx::Error> {
     sqlx::query("SELECT pg_advisory_xact_lock($1)")
         .bind(ACCESS_LOCK)
         .execute(&mut **transaction)
@@ -16,7 +16,7 @@ pub async fn active_scope(
     transaction: &mut Transaction<'_>,
     user_id: i64,
     session_id: i64,
-) -> Result<Option<crate::db::auth::sessions::TokenScope>, sqlx::Error> {
+) -> Result<Option<crate::db::sessions::TokenScope>, sqlx::Error> {
     sqlx::query_as(
         r#"
             SELECT session.key_permissions, session.key_instance_permissions

@@ -14,7 +14,7 @@ pub struct Candidate {
 
 // Read the hold before checking capacity. A concurrent claim after this snapshot
 // will fail the compare-and-set below, even across different API replicas.
-pub async fn candidates(
+pub async fn list_placement_candidates(
     pool: &PgPool,
     location: i64,
     expected: Option<i64>,
@@ -39,7 +39,7 @@ pub async fn candidates(
 
 // Only replace a hold whose guest we saw in the capacity sample. An ambiguous
 // submission or a crashed API replica leaves a bounded cooldown on this node.
-pub async fn claim(
+pub async fn claim_placement(
     tx: &mut Transaction<'_>,
     node: i64,
     instance: i64,
@@ -60,7 +60,7 @@ pub async fn claim(
     Ok(result.rows_affected() == 1)
 }
 
-pub async fn release(pool: &PgPool, node: i64, instance: i64) -> Result<(), sqlx::Error> {
+pub async fn release_placement(pool: &PgPool, node: i64, instance: i64) -> Result<(), sqlx::Error> {
     sqlx::query("DELETE FROM vnode_placement_holds WHERE vnode_id = $1 AND instance_id = $2")
         .bind(node)
         .bind(instance)

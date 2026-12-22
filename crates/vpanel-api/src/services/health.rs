@@ -15,7 +15,7 @@ impl HealthService {
         Self { pool }
     }
 
-    pub async fn ready(&self) -> bool {
+    pub async fn check_readiness(&self) -> bool {
         match timeout(READINESS_TIMEOUT, db::ping(&self.pool)).await {
             Ok(Ok(())) => return true,
 

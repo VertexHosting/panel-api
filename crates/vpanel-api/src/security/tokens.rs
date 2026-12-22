@@ -1,7 +1,8 @@
-use super::Error;
+use super::SecurityError;
 use sha2::{Digest, Sha256};
 
 const RANDOM_BYTES: usize = 32;
+
 const ENCODED_BYTES: usize = RANDOM_BYTES * 2;
 
 pub struct Token {
@@ -10,39 +11,39 @@ pub struct Token {
 }
 
 impl Token {
-    pub fn session() -> Result<Self, Error> {
+    pub fn session() -> Result<Self, SecurityError> {
         Self::generate("vps_")
     }
 
-    pub fn api_key() -> Result<Self, Error> {
+    pub fn api_key() -> Result<Self, SecurityError> {
         Self::generate("vpk_")
     }
 
-    pub fn panel_api_key() -> Result<Self, Error> {
+    pub fn panel_api_key() -> Result<Self, SecurityError> {
         Self::generate("vpa_")
     }
 
-    pub fn extension_secret() -> Result<Self, Error> {
+    pub fn extension_secret() -> Result<Self, SecurityError> {
         Self::generate("vpxs_")
     }
 
-    pub fn extension_code() -> Result<Self, Error> {
+    pub fn extension_code() -> Result<Self, SecurityError> {
         Self::generate("vpxc_")
     }
 
-    pub fn extension_frame() -> Result<Self, Error> {
+    pub fn extension_frame() -> Result<Self, SecurityError> {
         Self::generate("vpxf_")
     }
 
-    pub fn extension_preview() -> Result<Self, Error> {
+    pub fn extension_preview() -> Result<Self, SecurityError> {
         Self::generate("vpxp_")
     }
 
-    pub fn verification() -> Result<Self, Error> {
+    pub fn verification() -> Result<Self, SecurityError> {
         Self::generate("vpv_")
     }
 
-    fn generate(prefix: &str) -> Result<Self, Error> {
+    fn generate(prefix: &str) -> Result<Self, SecurityError> {
         let mut bytes = [0_u8; RANDOM_BYTES];
         getrandom::fill(&mut bytes)?;
 

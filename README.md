@@ -54,6 +54,10 @@ Environment variables override the file. The API binds to `127.0.0.1:22016`
 by default and uses up to 10 connections per process. Configure these with
 `API_HOST` and `DB_MAX_CONNECTIONS`. Use `RUST_LOG` to change logging.
 
+Behind a reverse proxy, [configure trusted proxies](docs/auth.md#client-ip-addresses)
+before enabling public traffic. Otherwise all users behind the proxy appear to
+sign in from the proxy's address, which defeats new-IP verification.
+
 ## Database migrations
 
 vPanel embeds the `up.sql` files in `db/migrations` at build time. On startup,
@@ -163,22 +167,39 @@ owner bootstrap and multi-account/session workflows.
 
 ## Adding a feature
 
-Register routes in `crates/vpanel-api/src/api.rs`. Keep HTTP extraction and response mapping in
-`crates/vpanel-api/src/handlers/<feature>.rs`, business rules in `crates/vpanel-api/src/services/<feature>.rs`
-and PostgreSQL queries in `crates/vpanel-api/src/db/<feature>.rs`. Construct services in
-`crates/vpanel-api/src/services/mod.rs` using clones of the shared pool. Access them
-through `AppState.services`. Keep startup and shutdown in
-`crates/vpanel-api/src/main.rs`. Server draining and signal handling live in
-`crates/vpanel-api/src/server.rs`.
+Follow the [Vertex conventions](<Vertex Coding Conventions.md>). Search for
+`list_users` to trace a complete request under `crates/vpanel-api/src`.
+
+| File | Responsibility |
+| --- | --- |
+| [routes/users.rs](crates/vpanel-api/src/routes/users.rs) | Map the HTTP method and path to the handler. |
+| [handlers/users.rs](crates/vpanel-api/src/handlers/users.rs) | Read the request, require access and return the response. |
+| [services/users.rs](crates/vpanel-api/src/services/users.rs) | Put account operations on `UserService`. |
+| [db/users.rs](crates/vpanel-api/src/db/users.rs) | Run the SQL and decode rows. |
+
+For login, start in [AuthService::login](crates/vpanel-api/src/services/auth.rs).
+The decision to request IP verification lives there. The email copy and token
+handling live in [auth/verification.rs](crates/vpanel-api/src/services/auth/verification.rs).
+
+Mount feature routers in [routes.rs](crates/vpanel-api/src/routes.rs). Use
+`admin_routes` for administrative endpoints. Construct shared services in
+[services.rs](crates/vpanel-api/src/services.rs) and access them through
+`state.services`. Startup lives in [main.rs](crates/vpanel-api/src/main.rs).
+
+Run the same checks as CI before pushing.
 
 ```sh
-cargo fmt --check
-cargo check
-cargo clippy --all-targets -- -D warnings
-cargo test
+cargo +stable fmt --all -- --check
+cargo +stable run --locked -p check-conventions
+cargo +stable clippy --locked --workspace --all-targets -- -D warnings
+cargo +stable test --locked --workspace
 ```
 
-The route tests run without a PostgreSQL server.
+The [convention checker](tools/check-conventions/src/main.rs) reads the Rust syntax
+throughout `crates/vpanel-api/src`. It checks matching route and handler files,
+service placement, declaration order, duplicate handlers and generic names.
+Review business logic and naming for clarity by hand. The existing route
+test runs without a PostgreSQL server.
 
 ## IDs
 
@@ -186,7 +207,7 @@ Use snowflake IDs for all panel entities, generated through the shared `IdServic
 Store IDs as PostgreSQL `BIGINT` (`i64`) and expose them as decimal strings in JSON
 to avoid JavaScript precision loss. External systems keep their own identifiers.
 
-The ID service is split into `services/ids/mod.rs` (shared handle), `generator.rs`
+The ID service is split into `services/ids.rs` (shared handle), `generator.rs`
 (checked timestamps and sequences), `lease.rs` (ownership and heartbeat), and
 `error.rs` (typed errors). SQL stays in `db/worker_ids.rs`. Response envelopes,
 kaomoji constants and HTTP errors live in separate files under `response/`.

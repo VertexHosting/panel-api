@@ -20,7 +20,7 @@ macro_rules! guide {
     };
 }
 
-pub async fn guides(Member(actor): Member) -> ApiResponse<Vec<Guide>> {
+pub async fn list_help_guides(Member(actor): Member) -> ApiResponse<Vec<Guide>> {
     let mut articles = vec![
         guide!(
             "Getting started",

@@ -4,12 +4,14 @@ use crate::{
 };
 use axum::extract::State;
 
-pub async fn live() -> ApiResponse<&'static str> {
+pub async fn check_liveness() -> ApiResponse<&'static str> {
     ApiResponse::ok("alive")
 }
 
-pub async fn ready(State(state): State<AppState>) -> Result<ApiResponse<&'static str>, ApiError> {
-    if state.services.health.ready().await {
+pub async fn check_readiness(
+    State(state): State<AppState>,
+) -> Result<ApiResponse<&'static str>, ApiError> {
+    if state.services.health.check_readiness().await {
         Ok(ApiResponse::ok("ready"))
     } else {
         Err(ApiError::Unavailable)

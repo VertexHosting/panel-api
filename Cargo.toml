@@ -1,4 +1,5 @@
 [workspace]
-members = ["crates/vpanel-api", "crates/vertex-theme"]
+members = ["crates/vpanel-api", "crates/vertex-theme", "tools/check-conventions"]
+default-members = ["crates/vpanel-api", "crates/vertex-theme"]
 exclude = ["vendor/vertex-blueprint"]
 resolver = "3"

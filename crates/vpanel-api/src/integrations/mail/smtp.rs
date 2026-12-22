@@ -3,51 +3,14 @@ use crate::config::mail::{Security, SmtpConfig};
 use lettre::{
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
     message::{Mailbox, header::ContentType},
-    transport::smtp::{Error, authentication::Credentials},
+    transport::smtp::{Error as SmtpError, authentication::Credentials},
 };
 use std::time::Duration;
 use tokio::time::{sleep, timeout};
 
 const TIMEOUT: Duration = Duration::from_secs(12);
+
 type Client = AsyncSmtpTransport<Tokio1Executor>;
-
-fn client(config: &SmtpConfig, password: Option<&str>) -> Result<Client, &'static str> {
-    let mut builder = match config.security {
-        Security::StartTls => Client::starttls_relay(&config.host),
-        Security::Tls => Client::relay(&config.host),
-    }
-    .map_err(|_| "Could not initialize SMTP encryption")?
-    .port(config.port)
-    .timeout(Some(TIMEOUT));
-
-    if let Some(password) = password {
-        builder = builder.credentials(Credentials::new(
-            config.username.clone(),
-            password.to_owned(),
-        ));
-    }
-    Ok(builder.build())
-}
-
-// SMTP replies may quote credentials or message contents. Never forward them to the UI or logs.
-fn reason(error: &Error) -> &'static str {
-    if error.is_tls() {
-        "SMTP TLS negotiation failed. Check the hostname, certificate and security mode."
-    } else if error.is_timeout() {
-        "SMTP connection timed out"
-    } else if error
-        .status()
-        .is_some_and(|code| matches!(u16::from(code), 534 | 535 | 530))
-    {
-        "SMTP authentication failed. Check the login and password."
-    } else if error.is_transient() {
-        "The SMTP server is temporarily unavailable"
-    } else if error.is_permanent() {
-        "The SMTP server rejected the request"
-    } else {
-        "Could not connect to SMTP. Check the host, port, security mode and TLS certificate."
-    }
-}
 
 pub(crate) async fn check(config: &SmtpConfig, password: Option<&str>) -> Result<(), &'static str> {
     let client = client(config, password)?;
@@ -57,27 +20,6 @@ pub(crate) async fn check(config: &SmtpConfig, password: Option<&str>) -> Result
         Ok(Err(error)) => Err(reason(&error)),
         Err(_) => Err("SMTP connection timed out"),
     }
-}
-
-fn message(
-    email: &Email,
-    name: String,
-    address: &str,
-    body: String,
-) -> Result<Message, &'static str> {
-    let sender = address.parse().map_err(|_| "Invalid SMTP sender address")?;
-    let recipient = email
-        .recipient
-        .parse()
-        .map_err(|_| "Invalid SMTP recipient address")?;
-
-    Message::builder()
-        .from(Mailbox::new((!name.is_empty()).then_some(name), sender))
-        .to(Mailbox::new(None, recipient))
-        .subject(&email.subject)
-        .header(ContentType::TEXT_PLAIN)
-        .body(body)
-        .map_err(|_| "Could not compose the SMTP message")
 }
 
 pub(super) async fn send(
@@ -104,4 +46,63 @@ pub(super) async fn send(
             Err(_) => return Err("SMTP delivery timed out"),
         }
     }
+}
+
+fn client(config: &SmtpConfig, password: Option<&str>) -> Result<Client, &'static str> {
+    let mut builder = match config.security {
+        Security::StartTls => Client::starttls_relay(&config.host),
+        Security::Tls => Client::relay(&config.host),
+    }
+    .map_err(|_| "Could not initialize SMTP encryption")?
+    .port(config.port)
+    .timeout(Some(TIMEOUT));
+
+    if let Some(password) = password {
+        builder = builder.credentials(Credentials::new(
+            config.username.clone(),
+            password.to_owned(),
+        ));
+    }
+    Ok(builder.build())
+}
+
+// SMTP replies may quote credentials or message contents. Never forward them to the UI or logs.
+fn reason(error: &SmtpError) -> &'static str {
+    if error.is_tls() {
+        "SMTP TLS negotiation failed. Check the hostname, certificate and security mode."
+    } else if error.is_timeout() {
+        "SMTP connection timed out"
+    } else if error
+        .status()
+        .is_some_and(|code| matches!(u16::from(code), 534 | 535 | 530))
+    {
+        "SMTP authentication failed. Check the login and password."
+    } else if error.is_transient() {
+        "The SMTP server is temporarily unavailable"
+    } else if error.is_permanent() {
+        "The SMTP server rejected the request"
+    } else {
+        "Could not connect to SMTP. Check the host, port, security mode and TLS certificate."
+    }
+}
+
+fn message(
+    email: &Email,
+    name: String,
+    address: &str,
+    body: String,
+) -> Result<Message, &'static str> {
+    let sender = address.parse().map_err(|_| "Invalid SMTP sender address")?;
+    let recipient = email
+        .recipient
+        .parse()
+        .map_err(|_| "Invalid SMTP recipient address")?;
+
+    Message::builder()
+        .from(Mailbox::new((!name.is_empty()).then_some(name), sender))
+        .to(Mailbox::new(None, recipient))
+        .subject(&email.subject)
+        .header(ContentType::TEXT_PLAIN)
+        .body(body)
+        .map_err(|_| "Could not compose the SMTP message")
 }

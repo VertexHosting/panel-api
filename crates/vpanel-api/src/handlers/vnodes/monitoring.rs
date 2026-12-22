@@ -4,35 +4,35 @@ use crate::{
     response::{ApiError, ApiResponse},
     services::vnodes::{
         metrics::{Bridge, GuestSample, Pools},
-        monitoring::{Health, Report},
+        monitoring::{VNodeHealth, VNodeReport},
     },
     state::AppState,
 };
 use axum::extract::State;
 
-pub async fn health(
+pub async fn get_vnode_health(
     State(state): State<AppState>,
     access: Require<{ Permission::VNodesHealth as u16 }>,
     SnowflakePath(id): SnowflakePath,
-) -> Result<ApiResponse<Health>, ApiError> {
+) -> Result<ApiResponse<VNodeHealth>, ApiError> {
     access.actor.require(Permission::VNodesView)?;
-    let data = state.services.vnodes.health(id).await?;
+    let data = state.services.vnodes.get_vnode_health(id).await?;
 
     Ok(ApiResponse::ok(data))
 }
 
-pub async fn report(
+pub async fn get_vnode_report(
     State(state): State<AppState>,
     access: Require<{ Permission::VNodesReport as u16 }>,
     SnowflakePath(id): SnowflakePath,
-) -> Result<ApiResponse<Report>, ApiError> {
+) -> Result<ApiResponse<VNodeReport>, ApiError> {
     access.actor.require(Permission::VNodesView)?;
-    let data = state.services.vnodes.report(id).await?;
+    let data = state.services.vnodes.get_vnode_report(id).await?;
 
     Ok(ApiResponse::ok(data))
 }
 
-pub async fn guests(
+pub async fn get_instance_stats(
     State(state): State<AppState>,
     access: Require<{ Permission::VNodesGuestStats as u16 }>,
     SnowflakePath(id): SnowflakePath,
@@ -42,30 +42,30 @@ pub async fn guests(
     let data = state
         .services
         .vnodes
-        .guests(id, include_registrations)
+        .get_instance_stats(id, include_registrations)
         .await?;
 
     Ok(ApiResponse::ok(data))
 }
 
-pub async fn pools(
+pub async fn get_network_capacity(
     State(state): State<AppState>,
     access: Require<{ Permission::VNodesNetworking as u16 }>,
     SnowflakePath(id): SnowflakePath,
 ) -> Result<ApiResponse<Pools>, ApiError> {
     access.actor.require(Permission::VNodesView)?;
-    let data = state.services.vnodes.pools(id).await?;
+    let data = state.services.vnodes.get_network_capacity(id).await?;
 
     Ok(ApiResponse::ok(data))
 }
 
-pub async fn bridges(
+pub async fn list_networks(
     State(state): State<AppState>,
     access: Require<{ Permission::VNodesNetworking as u16 }>,
     SnowflakePath(id): SnowflakePath,
 ) -> Result<ApiResponse<Vec<Bridge>>, ApiError> {
     access.actor.require(Permission::VNodesView)?;
-    let data = state.services.vnodes.bridges(id).await?;
+    let data = state.services.vnodes.list_networks(id).await?;
 
     Ok(ApiResponse::ok(data))
 }

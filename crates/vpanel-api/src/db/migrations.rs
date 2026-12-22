@@ -4,10 +4,11 @@ use sqlx::PgPool;
 use std::collections::HashMap;
 
 const MIGRATIONS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/migrations.rs"));
+
 const MIGRATION_LOCK: i64 = i64::from_be_bytes(*b"VPANMIGR");
 
 #[derive(Debug, thiserror::Error)]
-pub enum Error {
+pub enum MigrationError {
     #[error("Could not manage migration history: {0}")]
     History(#[from] sqlx::Error),
 
@@ -19,7 +20,7 @@ pub enum Error {
     },
 }
 
-pub async fn run(pool: &PgPool) -> Result<(), Error> {
+pub async fn run_migrations(pool: &PgPool) -> Result<(), MigrationError> {
     let mut transaction = pool.begin().await?;
     let history = load_history(&mut transaction).await?;
     let mut applied = 0;
@@ -40,7 +41,7 @@ pub async fn run(pool: &PgPool) -> Result<(), Error> {
         tracing::info!(id, "Applying database migration");
         apply(&mut transaction, id, sql, &checksum)
             .await
-            .map_err(|source| Error::Apply { id, source })?;
+            .map_err(|source| MigrationError::Apply { id, source })?;
         applied += 1;
     }
 

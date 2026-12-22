@@ -33,6 +33,24 @@ pub enum Viewer {
     Workspace(i64),
 }
 
+#[derive(serde::Deserialize)]
+pub struct InstanceListFilter {
+    vnode_id: Option<i64>,
+    before: Option<i64>,
+    workspace_id: Option<i64>,
+    #[serde(default)]
+    personal: bool,
+    #[serde(default)]
+    favorites: bool,
+}
+
+#[derive(sqlx::FromRow)]
+pub struct Registration {
+    pub id: i64,
+    pub name: String,
+    pub remote_id: String,
+}
+
 impl Viewer {
     fn user_id(self) -> Option<i64> {
         match self {
@@ -46,33 +64,16 @@ impl Viewer {
     }
 }
 
-// Join the signed-in user's workspace grants in both views. Only the admin
-// inventory can include instances outside their personal and shared access.
-macro_rules! inventory {
-    ($filter:literal) => {
-        concat!(include_str!("instances/inventory.sql"), "\n", $filter)
-    };
-}
-
-#[derive(serde::Deserialize)]
-pub struct Filter {
-    vnode_id: Option<i64>,
-    before: Option<i64>,
-    workspace_id: Option<i64>,
-    #[serde(default)]
-    personal: bool,
-    #[serde(default)]
-    favorites: bool,
-}
-
-pub async fn list(
+pub async fn list_instances(
     pool: &sqlx::PgPool,
     viewer: Viewer,
-    filter: Filter,
+    filter: InstanceListFilter,
+    limit: i64,
 ) -> Result<Vec<Instance>, sqlx::Error> {
     // A favorites-only cursor stays in the starred group even after an unstar.
-    sqlx::query_as(inventory!(
-        "AND ($3::bigint IS NULL OR i.vnode_id = $3)
+    sqlx::query_as(concat!(
+        include_str!("instances/visible_instances.sql"),
+        "\nAND ($3::bigint IS NULL OR i.vnode_id = $3)
          AND ($4::bigint IS NULL OR (f.instance_id IS NOT NULL, i.id) < (
              $7::boolean OR EXISTS (
                  SELECT 1 FROM instance_favorites
@@ -82,7 +83,7 @@ pub async fn list(
          AND ($5::bigint IS NULL OR w.id = $5)
          AND (NOT $6 OR (NOT $2 AND i.owner_id = $1))
          AND (NOT $7 OR f.instance_id IS NOT NULL)
-         ORDER BY is_favorite DESC, i.id DESC LIMIT 101"
+         ORDER BY is_favorite DESC, i.id DESC LIMIT $8"
     ))
     .bind(viewer.user_id())
     .bind(viewer.is_admin())
@@ -91,31 +92,28 @@ pub async fn list(
     .bind(filter.workspace_id)
     .bind(filter.personal)
     .bind(filter.favorites)
+    .bind(limit)
     .fetch_all(pool)
     .await
 }
 
-pub async fn get<'e>(
+pub async fn get_instance<'e>(
     executor: impl Executor<'e, Database = Postgres>,
     id: i64,
     viewer: Viewer,
 ) -> Result<Option<Instance>, sqlx::Error> {
-    sqlx::query_as(inventory!("AND i.id = $3"))
-        .bind(viewer.user_id())
-        .bind(viewer.is_admin())
-        .bind(id)
-        .fetch_optional(executor)
-        .await
+    sqlx::query_as(concat!(
+        include_str!("instances/visible_instances.sql"),
+        "\nAND i.id = $3"
+    ))
+    .bind(viewer.user_id())
+    .bind(viewer.is_admin())
+    .bind(id)
+    .fetch_optional(executor)
+    .await
 }
 
-#[derive(sqlx::FromRow)]
-pub struct Registration {
-    pub id: i64,
-    pub name: String,
-    pub remote_id: String,
-}
-
-pub async fn registration_page(
+pub async fn list_instance_registrations(
     pool: &sqlx::PgPool,
     node: i64,
     before: Option<i64>,
@@ -133,14 +131,14 @@ pub async fn registration_page(
     .await
 }
 
-pub async fn registered(tx: &mut Transaction<'_>, node: i64) -> Result<bool, sqlx::Error> {
+pub async fn vnode_has_instances(tx: &mut Transaction<'_>, node: i64) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar("SELECT EXISTS (SELECT FROM instances WHERE vnode_id=$1)")
         .bind(node)
         .fetch_one(&mut **tx)
         .await
 }
 
-pub async fn insert(
+pub async fn insert_instance(
     tx: &mut Transaction<'_>,
     id: i64,
     node: i64,
@@ -162,7 +160,11 @@ pub async fn insert(
     Ok(result.rows_affected() == 1)
 }
 
-pub async fn rename(tx: &mut Transaction<'_>, id: i64, name: &str) -> Result<bool, sqlx::Error> {
+pub async fn rename_instance(
+    tx: &mut Transaction<'_>,
+    id: i64,
+    name: &str,
+) -> Result<bool, sqlx::Error> {
     let result = sqlx::query("UPDATE instances SET name = $2 WHERE id = $1")
         .bind(id)
         .bind(name)
@@ -172,7 +174,7 @@ pub async fn rename(tx: &mut Transaction<'_>, id: i64, name: &str) -> Result<boo
     Ok(result.rows_affected() == 1)
 }
 
-pub async fn assign(
+pub async fn assign_instance(
     tx: &mut Transaction<'_>,
     id: i64,
     owner: Option<i64>,
@@ -213,7 +215,7 @@ pub async fn assign(
     Ok(true)
 }
 
-pub async fn remove(tx: &mut Transaction<'_>, id: i64) -> Result<(), sqlx::Error> {
+pub async fn remove_instance(tx: &mut Transaction<'_>, id: i64) -> Result<(), sqlx::Error> {
     sqlx::query("DELETE FROM instances WHERE id=$1")
         .bind(id)
         .execute(&mut **tx)
@@ -221,7 +223,7 @@ pub async fn remove(tx: &mut Transaction<'_>, id: i64) -> Result<(), sqlx::Error
     Ok(())
 }
 
-pub async fn registrations(
+pub async fn list_vnode_instance_ids(
     pool: &sqlx::PgPool,
     node: i64,
 ) -> Result<Vec<(String, String)>, sqlx::Error> {
@@ -231,13 +233,13 @@ pub async fn registrations(
         .await
 }
 
-pub async fn favorite(
+pub async fn set_instance_favorite(
     pool: &sqlx::PgPool,
-    fav: bool,
+    favorite: bool,
     user_id: i64,
     instance_id: i64,
 ) -> Result<(), sqlx::Error> {
-    if fav {
+    if favorite {
         sqlx::query(
             r#"
                 INSERT INTO instance_favorites (user_id, instance_id)
@@ -266,14 +268,17 @@ pub async fn favorite(
     Ok(())
 }
 
-pub async fn suspended(pool: &sqlx::PgPool, id: i64) -> Result<Option<bool>, sqlx::Error> {
+pub async fn is_instance_suspended(
+    pool: &sqlx::PgPool,
+    id: i64,
+) -> Result<Option<bool>, sqlx::Error> {
     sqlx::query_scalar("SELECT suspended_at IS NOT NULL FROM instances WHERE id = $1")
         .bind(id)
         .fetch_optional(pool)
         .await
 }
 
-pub async fn manage_suspension(
+pub async fn set_instance_suspension(
     tx: &mut Transaction<'_>,
     instance_id: i64,
     suspend: bool,

@@ -1,5 +1,5 @@
 #[derive(Debug, thiserror::Error)]
-pub enum Error {
+pub enum IdError {
     #[error("Worker lease database operation failed")]
     Database(#[from] sqlx::Error),
 

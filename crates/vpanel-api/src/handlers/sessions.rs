@@ -9,7 +9,7 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 #[derive(Serialize)]
-pub struct Output {
+pub struct SessionResponse {
     id: String,
     current: bool,
     created_from_ip: Option<String>,
@@ -19,7 +19,7 @@ pub struct Output {
     expires_at: DateTime<Utc>,
 }
 
-impl Output {
+impl SessionResponse {
     pub(super) fn new(session: crate::services::sessions::Session, current_id: i64) -> Self {
         Self {
             id: session.id.to_string(),
@@ -33,26 +33,26 @@ impl Output {
     }
 }
 
-pub async fn list(
+pub async fn list_sessions(
     State(state): State<AppState>,
     access: Require<{ Permission::SessionsViewOwn as u16 }>,
-) -> Result<ApiResponse<Vec<Output>>, ApiError> {
+) -> Result<ApiResponse<Vec<SessionResponse>>, ApiError> {
     let sessions = state
         .services
         .sessions
-        .list(&access.actor.principal)
+        .list_sessions(&access.actor.principal)
         .await?;
 
     let current_id = access.actor.principal.session()?.session_id;
     let output = sessions
         .into_iter()
-        .map(|session| Output::new(session, current_id))
+        .map(|session| SessionResponse::new(session, current_id))
         .collect();
 
     Ok(ApiResponse::ok(output))
 }
 
-pub async fn revoke(
+pub async fn revoke_session(
     State(state): State<AppState>,
     access: Require<{ Permission::SessionsRevokeOwn as u16 }>,
     SnowflakePath(session_id): SnowflakePath,
@@ -60,20 +60,20 @@ pub async fn revoke(
     state
         .services
         .sessions
-        .revoke(&access.actor.principal, session_id)
+        .revoke_session(&access.actor.principal, session_id)
         .await?;
 
     Ok(ApiResponse::ok("Session revoked"))
 }
 
-pub async fn revoke_all(
+pub async fn revoke_all_sessions(
     State(state): State<AppState>,
     access: Require<{ Permission::SessionsRevokeAllOwn as u16 }>,
 ) -> Result<ApiResponse<&'static str>, ApiError> {
     state
         .services
         .sessions
-        .revoke_all(&access.actor.principal)
+        .revoke_all_sessions(&access.actor.principal)
         .await?;
 
     Ok(ApiResponse::ok("All sessions revoked"))
@@ -90,7 +90,7 @@ pub async fn logout(
     state
         .services
         .sessions
-        .revoke(&Principal::User(user.principal), user.principal.session_id)
+        .revoke_session(&Principal::User(user.principal), user.principal.session_id)
         .await?;
 
     Ok(ApiResponse::ok("Logged out"))

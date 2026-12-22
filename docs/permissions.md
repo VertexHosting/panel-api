@@ -417,17 +417,18 @@ Only the active theme's CSS and bundled assets are public.
 
 ## Code layout
 
-- `permissions/`: stable catalog, exact bitfield representation and system role kinds.
-- `services/access/`: permission evaluation and reusable hierarchy checks.
-- `services/roles/`: system initialization, role operations and membership policy.
-- `db/roles/`: role persistence, transaction lock, membership and audit queries.
-- `extractors/permissions.rs`: `Member` and `Require<{ Permission::Flag as u16 }>`.
-- `api/access.rs` and `handlers/roles/`: HTTP routes, DTOs and status mapping.
+- `permissions.rs` and `permissions/` define bitfields, the permission catalog and role kinds.
+- `services/access.rs` and `services/access/actor.rs` handle access and hierarchy checks.
+- `services/roles.rs` owns role operations. Bootstrap and membership live in `services/roles/`.
+- `db/roles.rs` and `db/roles/` hold role queries, the access lock and membership queries.
+- `services/audit.rs` filters records from `db/audit.rs` for the current viewer.
+- `extractors/permissions.rs` defines `Member` and `Require<{ Permission::Flag as u16 }>`.
+- `routes/roles.rs` maps endpoints to HTTP handlers in `handlers/roles.rs`.
 
-Register administrative routes in `api::admin_routes` and use the appropriate
+Register administrative routes in the feature's `admin_routes` function and use the appropriate
 permission extractor for each action. Mutations
 that depend on mutable role/member hierarchy must re-authorize under the shared
-access transaction lock, following `RoleService::begin_mutation`.
+access transaction lock, following `AccessService::begin_admin_transaction`.
 
 ## Instances
 

@@ -1,15 +1,15 @@
 use thiserror::Error;
 
 #[derive(Debug, Error)]
-pub enum Error {
+pub enum AppError {
     #[error(transparent)]
-    ServiceContext(#[from] crate::services::context::Error),
+    Service(#[from] crate::services::context::ServiceError),
 
     #[error(transparent)]
-    Encryption(#[from] crate::services::encryption::Error),
+    Encryption(#[from] crate::services::encryption::EncryptionError),
 
     #[error(transparent)]
-    Access(#[from] crate::services::access::Error),
+    Access(#[from] crate::services::access::AccessError),
 
     #[error("{0}")]
     Configuration(&'static str),
@@ -18,10 +18,10 @@ pub enum Error {
     MissingConfiguration(&'static str),
 
     #[error(transparent)]
-    Mail(#[from] crate::integrations::mail::Error),
+    Mail(#[from] crate::integrations::mail::MailError),
 
     #[error(transparent)]
-    Auth(#[from] crate::services::auth::Error),
+    Auth(#[from] crate::services::auth::AuthError),
 
     #[error(transparent)]
     Ids(#[from] crate::services::ids::IdError),
@@ -52,7 +52,7 @@ pub enum Error {
     Database(#[source] sqlx::Error),
 
     #[error(transparent)]
-    Migrations(#[from] crate::db::migrations::Error),
+    Migrations(#[from] crate::db::migrations::MigrationError),
 
     #[error("Could not bind API listener")]
     Bind(#[source] std::io::Error),
@@ -67,4 +67,4 @@ pub enum Error {
     Serve(#[source] std::io::Error),
 }
 
-pub type Result<T> = std::result::Result<T, Error>;
+pub type Result<T> = std::result::Result<T, AppError>;
