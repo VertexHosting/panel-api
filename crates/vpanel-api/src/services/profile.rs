@@ -1,4 +1,3 @@
-use sha2::{Digest, Sha256};
 use crate::{
     db::{sessions, users, verification_tokens},
     security::passwords::PasswordService,
@@ -8,6 +7,7 @@ use crate::{
         sessions::Principal,
     },
 };
+use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 
 pub use users::User;
@@ -43,9 +43,9 @@ impl ProfileService {
             let email = user.email.trim().to_lowercase();
             let hash = hex::encode(Sha256::digest(email.as_bytes()));
 
-            user.profile_picture_url = Some(
-                format!("https://gravatar.com/avatar/{hash}?s=256&d=404&r=g")
-            );
+            user.profile_picture_url = Some(format!(
+                "https://gravatar.com/avatar/{hash}?s=256&d=404&r=g"
+            ));
         }
 
         user.ensure_account_available()?;

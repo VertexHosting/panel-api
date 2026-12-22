@@ -90,10 +90,10 @@ impl UserService {
             let email = u.email.trim().to_lowercase();
             let hash = hex::encode(Sha256::digest(email.as_bytes()));
 
-            u.profile_picture_url = Some(
-                format!("https://gravatar.com/avatar/{hash}?s=256&d=404&r=g")
-            );
-        };
+            u.profile_picture_url = Some(format!(
+                "https://gravatar.com/avatar/{hash}?s=256&d=404&r=g"
+            ));
+        }
 
         Ok(users)
     }
@@ -213,7 +213,8 @@ impl UserService {
                 &username,
                 &name,
                 input.use_gravatar.unwrap_or(user.use_gravatar),
-            ).await?;
+            )
+            .await?;
         }
 
         let email = input.email.as_deref().map(validation::email).transpose()?;

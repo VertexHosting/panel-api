@@ -95,12 +95,8 @@ pub async fn update_profile(
         actor.require(Permission::ProfileUpdateUsername)?;
     }
 
-    if input.name.is_some() {
+    if input.name.is_some() || input.use_gravatar.is_some() {
         actor.require(Permission::ProfileUpdateName)?;
-    }
-
-    if input.use_gravatar.is_some() {
-        actor.require(Permission::ProfileUpdateName)?; // TODO: Create new permission for toggling Gravatar
     }
 
     state

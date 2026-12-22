@@ -43,12 +43,12 @@ pub async fn remove_primary_application(
         DELETE FROM instance_primary_applications
         WHERE instance_id = $1
         AND application_id = $2
-        "#
+        "#,
     )
-        .bind(id)
-        .bind(app)
-        .execute(&mut **tx)
-        .await?;
+    .bind(id)
+    .bind(app)
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 

@@ -9,7 +9,7 @@ use crate::{
     services::instances::{
         Assignment, CreateInstanceInput, ImportInstanceInput, InstanceListFilter, InstancePage,
         InstanceRegistration, InstanceScope, InstanceSummary, PlacementProposal,
-        preferences::{InstancePreference, RenameAllocationInput, PrimaryApplicationInput},
+        preferences::{InstancePreference, PrimaryApplicationInput, RenameAllocationInput},
         sockets,
     },
     state::AppState,
