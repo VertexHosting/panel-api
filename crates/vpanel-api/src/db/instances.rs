@@ -215,12 +215,12 @@ pub async fn assign_instance(
     Ok(true)
 }
 
-pub async fn remove_instance(tx: &mut Transaction<'_>, id: i64) -> Result<(), sqlx::Error> {
-    sqlx::query("DELETE FROM instances WHERE id=$1")
+pub async fn remove_instance(tx: &mut Transaction<'_>, id: i64) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query("DELETE FROM instances WHERE id=$1")
         .bind(id)
         .execute(&mut **tx)
         .await?;
-    Ok(())
+    Ok(result.rows_affected() != 0)
 }
 
 pub async fn list_vnode_instance_ids(
@@ -234,12 +234,12 @@ pub async fn list_vnode_instance_ids(
 }
 
 pub async fn set_instance_favorite(
-    pool: &sqlx::PgPool,
+    tx: &mut Transaction<'_>,
     favorite: bool,
     user_id: i64,
     instance_id: i64,
-) -> Result<(), sqlx::Error> {
-    if favorite {
+) -> Result<bool, sqlx::Error> {
+    let result = if favorite {
         sqlx::query(
             r#"
                 INSERT INTO instance_favorites (user_id, instance_id)
@@ -249,8 +249,8 @@ pub async fn set_instance_favorite(
         )
         .bind(user_id)
         .bind(instance_id)
-        .execute(pool)
-        .await?;
+        .execute(&mut **tx)
+        .await?
     } else {
         sqlx::query(
             r#"
@@ -261,11 +261,11 @@ pub async fn set_instance_favorite(
         )
         .bind(user_id)
         .bind(instance_id)
-        .execute(pool)
-        .await?;
-    }
+        .execute(&mut **tx)
+        .await?
+    };
 
-    Ok(())
+    Ok(result.rows_affected() != 0)
 }
 
 pub async fn is_instance_suspended(
@@ -282,13 +282,17 @@ pub async fn set_instance_suspension(
     tx: &mut Transaction<'_>,
     instance_id: i64,
     suspend: bool,
-) -> Result<Option<(i64, String)>, sqlx::Error> {
+) -> Result<Option<(i64, String, bool)>, sqlx::Error> {
     sqlx::query_as(
         r#"
-        UPDATE instances
-        SET suspended_at = CASE WHEN $2 THEN COALESCE(suspended_at, NOW()) END
-        WHERE id = $1
-        RETURNING vnode_id, remote_id
+        WITH previous AS (
+            SELECT id, suspended_at FROM instances WHERE id = $1 FOR UPDATE
+        )
+        UPDATE instances i
+        SET suspended_at = CASE WHEN $2 THEN COALESCE(previous.suspended_at, NOW()) END
+        FROM previous
+        WHERE i.id = previous.id
+        RETURNING i.vnode_id, i.remote_id, previous.suspended_at IS NOT NULL
         "#,
     )
     .bind(instance_id)

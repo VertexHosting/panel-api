@@ -262,6 +262,7 @@ impl InstanceService {
             crate::db::vnodes::placement::release_placement(self.context.pool(), node, id).await?;
         }
         let connection = preflight?;
+        let imported = matches!(&input, InstanceRegistration::Existing(_));
         let (remote, kind, menus) = match input {
             InstanceRegistration::New(request) => {
                 let payload = request.payload();
@@ -320,6 +321,15 @@ impl InstanceService {
                 .await?;
             self.context
                 .record_audit_event(&mut tx, event("instance.registered"))
+                .await?;
+            use crate::webhooks::events::Event;
+            let registered = if imported {
+                Event::InstanceImported
+            } else {
+                Event::InstanceCreated
+            };
+            self.webhooks
+                .instance_event(&mut tx, registered, id, node)
                 .await?;
             tx.commit().await?;
             self.get_instance(&actor, InstanceScope::Admin, id).await

@@ -16,4 +16,5 @@ pub mod themes;
 pub mod users;
 pub mod vnode_locations;
 pub mod vnodes;
+pub mod webhooks;
 pub mod workspaces;

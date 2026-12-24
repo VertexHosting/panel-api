@@ -1,3 +1,4 @@
+use crate::webhooks::events::Event;
 use crate::{
     db::{sessions, users, verification_tokens},
     security::passwords::PasswordService,
@@ -21,14 +22,21 @@ pub struct UpdateProfileInput {
 #[derive(Clone)]
 pub struct ProfileService {
     pool: PgPool,
+    webhooks: crate::webhooks::WebhookPublisher,
     passwords: PasswordService,
     limits: RateLimitService,
 }
 
 impl ProfileService {
-    pub fn new(pool: PgPool, passwords: PasswordService, limits: RateLimitService) -> Self {
+    pub fn new(
+        pool: PgPool,
+        passwords: PasswordService,
+        limits: RateLimitService,
+        webhooks: crate::webhooks::WebhookPublisher,
+    ) -> Self {
         Self {
             pool,
+            webhooks,
             passwords,
             limits,
         }
@@ -86,6 +94,9 @@ impl ProfileService {
         )
         .await?;
 
+        self.webhooks
+            .user_event(&mut transaction, Event::UserProfileUpdated, current.id)
+            .await?;
         transaction.commit().await?;
 
         Ok(user)
@@ -117,6 +128,9 @@ impl ProfileService {
         sessions::delete_all_sessions(&mut transaction, current.id).await?;
         verification_tokens::delete_user_verification_tokens(&mut transaction, current.id).await?;
 
+        self.webhooks
+            .user_event(&mut transaction, Event::UserPasswordChanged, current.id)
+            .await?;
         transaction.commit().await?;
 
         Ok(())
@@ -157,6 +171,9 @@ impl ProfileService {
         sessions::delete_all_sessions(&mut transaction, current.id).await?;
         verification_tokens::delete_user_verification_tokens(&mut transaction, current.id).await?;
 
+        self.webhooks
+            .user_event(&mut transaction, Event::UserDeleted, current.id)
+            .await?;
         transaction.commit().await?;
 
         Ok(())

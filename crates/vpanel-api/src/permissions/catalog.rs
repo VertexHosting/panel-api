@@ -172,6 +172,9 @@ catalog! {
     ExtensionsSecrets = 192 => ("extensions.secrets", "Rotate backend secrets that redeem extension sign-in codes", false, true),
     ExtensionsDelete = 193 => ("extensions.delete", "Uninstall extensions and delete their configuration", false, true),
     ExtensionsHost = 194 => ("extensions.host", "Change the shared origin serving all installed extension pages", false, true),
+    WebhooksView = 195 => ("webhooks.view", "View webhook origins, subscriptions, event data and delivery history", false, true),
+    WebhooksManage = 196 => ("webhooks.manage", "Manage panel-wide event subscriptions and destinations, including full URLs", false, true),
+    WebhooksSecrets = 197 => ("webhooks.secrets", "Rotate webhook signing secrets", false, true),
 }
 
 pub struct Definition {

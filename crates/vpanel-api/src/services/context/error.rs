@@ -1,5 +1,11 @@
 #[derive(Debug, thiserror::Error)]
 pub enum ServiceError {
+    #[error(transparent)]
+    Webhook(#[from] crate::webhooks::PublishError),
+
+    #[error(transparent)]
+    WebhookSigning(#[from] crate::webhooks::signing::WebhookSigningError),
+
     #[error("{0}")]
     Validation(&'static str),
 
@@ -53,6 +59,11 @@ pub enum ServiceError {
 impl From<sqlx::Error> for ServiceError {
     fn from(error: sqlx::Error) -> Self {
         if let Some(database) = error.as_database_error() {
+            if database.table() == Some("webhook_subscriptions") && database.is_unique_violation() {
+                return Self::Conflict(
+                    "This webhook already has a subscription with the same event and filters",
+                );
+            }
             if database.constraint() == Some("extensions_slug_key") {
                 return Self::Conflict("An extension with this ID is already installed");
             }

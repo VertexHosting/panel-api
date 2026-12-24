@@ -1,3 +1,4 @@
+use crate::webhooks::events::Event;
 mod error;
 pub mod validation;
 pub mod verification;
@@ -9,6 +10,7 @@ use crate::{
     integrations::mail::MailService,
     security::{passwords::PasswordService, tokens::Token},
     services::{ids::IdService, rate_limits::RateLimitService},
+    webhooks::WebhookPublisher,
 };
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
@@ -42,6 +44,7 @@ pub struct AuthService {
     pub(super) passwords: PasswordService,
     mail: MailService,
     pub(super) limits: RateLimitService,
+    webhooks: WebhookPublisher,
 }
 
 impl AuthService {
@@ -51,6 +54,7 @@ impl AuthService {
         passwords: PasswordService,
         mail: MailService,
         limits: RateLimitService,
+        webhooks: WebhookPublisher,
     ) -> Self {
         Self {
             pool,
@@ -58,6 +62,7 @@ impl AuthService {
             passwords,
             mail,
             limits,
+            webhooks,
         }
     }
 
@@ -111,6 +116,13 @@ impl AuthService {
                     Some(&input.ip),
                 )
                 .await?;
+            self.webhooks
+                .user_event(
+                    &mut transaction,
+                    Event::UserLoginVerificationRequested,
+                    current.id,
+                )
+                .await?;
             transaction.commit().await?;
 
             if !self.queue_verification_email(delivery).await {
@@ -135,6 +147,9 @@ impl AuthService {
         )
         .await?;
 
+        self.webhooks
+            .user_event(&mut transaction, Event::UserLoggedIn, current.id)
+            .await?;
         transaction.commit().await?;
 
         Ok(LoginResult {
@@ -215,6 +230,9 @@ impl AuthService {
                 VerificationPurpose::VerifyEmail,
                 None,
             )
+            .await?;
+        self.webhooks
+            .user_created(&mut transaction, user_id)
             .await?;
         transaction.commit().await?;
 

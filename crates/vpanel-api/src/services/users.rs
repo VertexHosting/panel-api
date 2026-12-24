@@ -14,6 +14,7 @@ use crate::{
         auth::{validation, verification::VerificationPurpose},
         sessions::Principal,
     },
+    webhooks::WebhookPublisher,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -57,15 +58,23 @@ pub struct UserService {
     ids: IdService,
     access: AccessService,
     auth: AuthService,
+    webhooks: WebhookPublisher,
 }
 
 impl UserService {
-    pub fn new(pool: PgPool, ids: IdService, access: AccessService, auth: AuthService) -> Self {
+    pub fn new(
+        pool: PgPool,
+        ids: IdService,
+        access: AccessService,
+        auth: AuthService,
+        webhooks: WebhookPublisher,
+    ) -> Self {
         Self {
             pool,
             ids,
             access,
             auth,
+            webhooks,
         }
     }
 
@@ -172,6 +181,7 @@ impl UserService {
             .auth
             .prepare_verification_email(&mut tx, id, &email, purpose, None)
             .await?;
+        self.webhooks.user_created(&mut tx, id).await?;
         self.commit_user_change(tx, principal, id, "user.created")
             .await?;
         Ok(UserMailResult {
@@ -299,7 +309,8 @@ impl UserService {
         }
 
         // A hard-deleted user can no longer be the target of a foreign key.
-        audit::record_audit_event(
+        crate::services::audit::AuditService::record_audit_event(
+            &self.ids,
             &mut tx,
             audit::Event {
                 id: self.ids.next()?,
@@ -427,7 +438,8 @@ impl UserService {
         id: i64,
         action: &'static str,
     ) -> Result<(), AuthError> {
-        audit::record_audit_event(
+        crate::services::audit::AuditService::record_audit_event(
+            &self.ids,
             &mut tx,
             audit::Event {
                 id: self.ids.next()?,

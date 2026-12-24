@@ -1,3 +1,4 @@
+use crate::webhooks::events::Event;
 use crate::{
     db::{panel_api_keys, sessions, users},
     security::tokens,
@@ -23,6 +24,7 @@ pub enum Principal {
 #[derive(Clone)]
 pub struct SessionService {
     pool: PgPool,
+    webhooks: crate::webhooks::WebhookPublisher,
 }
 
 impl Principal {
@@ -51,8 +53,8 @@ impl Principal {
 }
 
 impl SessionService {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(pool: PgPool, webhooks: crate::webhooks::WebhookPublisher) -> Self {
+        Self { pool, webhooks }
     }
 
     pub async fn authenticate(&self, token: &str, bearer: bool) -> Result<Login, AuthError> {
@@ -85,13 +87,21 @@ impl SessionService {
         principal: &Principal,
         session_id: i64,
     ) -> Result<(), AuthError> {
-        let deleted =
-            sessions::delete_session(&self.pool, principal.session()?.user_id, session_id).await?;
+        let mut tx = self.pool.begin().await?;
+        let user_id = principal.session()?.user_id;
+        let deleted = sessions::delete_session(&mut *tx, user_id, session_id).await?;
 
         if !deleted {
             return Err(AuthError::SessionNotFound);
         }
 
+        let event = if session_id == principal.session()?.session_id {
+            Event::UserLoggedOut
+        } else {
+            Event::UserSessionRevoked
+        };
+        self.webhooks.user_event(&mut tx, event, user_id).await?;
+        tx.commit().await?;
         Ok(())
     }
 
@@ -103,6 +113,9 @@ impl SessionService {
         user.ensure_account_available()?;
 
         sessions::revoke_logins(&mut transaction, principal.session()?.user_id).await?;
+        self.webhooks
+            .user_event(&mut transaction, Event::UserSessionsRevoked, user.id)
+            .await?;
         transaction.commit().await?;
 
         Ok(())

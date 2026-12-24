@@ -1,6 +1,9 @@
 #[derive(Debug, thiserror::Error)]
 pub enum AuthError {
     #[error(transparent)]
+    Webhook(#[from] crate::webhooks::PublishError),
+
+    #[error(transparent)]
     Access(#[from] crate::services::access::AccessError),
 
     #[error("{0}")]

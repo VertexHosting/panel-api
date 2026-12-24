@@ -100,6 +100,12 @@ Set the public origin once in **Administration → Extensions → Set up hosting
 All API replicas read it from PostgreSQL. The separate asset listener defaults to
 `127.0.0.1:22018` and serves no packages until you set an origin.
 
+## Outbound webhooks
+
+Open **Administration → Webhooks** to preview an event, connect an HTTPS endpoint
+and inspect deliveries. See [webhook setup and signatures](docs/webhooks.md) for
+subscription filters, API routes and retry behavior.
+
 ## Roles and permissions
 
 After registering and verifying your account, bootstrap ownership explicitly:

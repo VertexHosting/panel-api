@@ -194,7 +194,8 @@ impl ApiKeyService {
         .ok_or(AuthError::Validation(
             "Key limit reached. Revoke an existing key first.",
         ))?;
-        audit::record_audit_event(
+        crate::services::audit::AuditService::record_audit_event(
+            &self.ids,
             &mut tx,
             audit::Event {
                 id: self.ids.next()?,
@@ -242,7 +243,8 @@ impl ApiKeyService {
         if !revoked {
             return Err(access::AccessError::NotFound("API key not found").into());
         }
-        audit::record_audit_event(
+        crate::services::audit::AuditService::record_audit_event(
+            &self.ids,
             &mut tx,
             audit::Event {
                 id: self.ids.next()?,

@@ -41,6 +41,18 @@ impl AuditService {
         Self { pool }
     }
 
+    pub async fn record_audit_event(
+        ids: &crate::services::ids::IdService,
+        tx: &mut crate::db::Transaction<'_>,
+        event: audit::Event,
+    ) -> Result<(), crate::webhooks::PublishError> {
+        crate::webhooks::WebhookPublisher::new(ids.clone())
+            .publish_audit(tx, &event)
+            .await?;
+        audit::record_audit_event(tx, event).await?;
+        Ok(())
+    }
+
     pub async fn list_audit_events(
         &self,
         actor: &Actor,

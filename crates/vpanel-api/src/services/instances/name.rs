@@ -42,7 +42,7 @@ impl InstanceService {
             resource: "instance",
             resource_id: id,
             action: "instance.renamed",
-            details: json!({"old_name": row.name, "new_name": name}),
+            details: json!({"old_name": row.name, "new_name": name, "vnode_id": row.vnode_id.to_string()}),
         };
         self.context.record_audit_event(&mut tx, event).await?;
         tx.commit().await?;

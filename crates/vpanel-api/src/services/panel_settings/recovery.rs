@@ -28,7 +28,8 @@ pub async fn set_frontend_url(pool: &PgPool, ids: &IdService, value: &str) -> Re
             "Settings changed. Retry the command.",
         ))?;
 
-    audit::record_audit_event(
+    crate::services::audit::AuditService::record_audit_event(
+        ids,
         &mut tx,
         audit::Event {
             id: ids.next()?,
@@ -45,7 +46,7 @@ pub async fn set_frontend_url(pool: &PgPool, ids: &IdService, value: &str) -> Re
         },
     )
     .await
-    .map_err(AppError::Database)?;
+    .map_err(crate::services::context::ServiceError::from)?;
     tx.commit().await.map_err(AppError::Database)?;
 
     tracing::info!("Frontend URL updated");

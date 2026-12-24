@@ -32,7 +32,7 @@ impl InstanceService {
             .await?;
         actor.require(Permission::InstancesView)?;
 
-        let (vnode_id, remote_id) =
+        let (vnode_id, remote_id, was_suspended) =
             instances::set_instance_suspension(&mut tx, instance_id, suspend)
                 .await?
                 .ok_or(ServiceError::NotFound("Instance not found"))?;
@@ -50,6 +50,18 @@ impl InstanceService {
         };
         self.context.record_audit_event(&mut tx, event).await?;
 
+        // A retry after a shutdown failure must not announce the same change twice.
+        if suspend != was_suspended {
+            use crate::webhooks::events::Event;
+            let event = if suspend {
+                Event::InstanceSuspended
+            } else {
+                Event::InstanceUnsuspended
+            };
+            self.webhooks
+                .instance_event(&mut tx, event, instance_id, vnode_id)
+                .await?;
+        }
         if !suspend {
             tx.commit().await?;
             return Ok(());

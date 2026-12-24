@@ -385,7 +385,8 @@ impl RoleService {
         transaction: &mut Transaction<'_>,
         change: RoleAuditEvent,
     ) -> Result<(), AccessError> {
-        audit::record_audit_event(
+        crate::services::audit::AuditService::record_audit_event(
+            &self.ids,
             transaction,
             audit::Event {
                 id: self.ids.next()?,

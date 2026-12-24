@@ -53,7 +53,8 @@ impl ServiceContext {
         if let Some(id) = change.actor.panel_key_id() {
             metadata["panel_api_key_id"] = json!(id.to_string());
         }
-        audit::record_audit_event(
+        crate::services::audit::AuditService::record_audit_event(
+            &self.ids,
             transaction,
             audit::Event {
                 id: self.ids.next()?,

@@ -81,6 +81,7 @@ impl InstanceService {
             resource_id: id,
             action: "instance.assignment_changed",
             details: json!({
+                "vnode_id":row.vnode_id.to_string(),
                 "previous":row.owner_id.map(|x|x.to_string()),
                 "previous_workspace":row.workspace_id.map(|x|x.to_string()),
                 "owner":owner.map(|x|x.to_string()),

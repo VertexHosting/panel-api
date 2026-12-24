@@ -21,6 +21,7 @@ use crate::{
         access::{AccessError::Forbidden, Actor},
         context::{AuditEvent, ServiceError},
     },
+    webhooks::WebhookPublisher,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -76,6 +77,7 @@ pub struct InstancePage {
 pub struct InstanceService {
     context: ServiceContext,
     vnodes: VNodeService,
+    webhooks: WebhookPublisher,
 }
 
 impl InstanceScope {
@@ -243,8 +245,12 @@ impl InstanceSummary {
 }
 
 impl InstanceService {
-    pub fn new(context: ServiceContext, vnodes: VNodeService) -> Self {
-        Self { context, vnodes }
+    pub fn new(context: ServiceContext, vnodes: VNodeService, webhooks: WebhookPublisher) -> Self {
+        Self {
+            context,
+            vnodes,
+            webhooks,
+        }
     }
 
     pub async fn list_instances(

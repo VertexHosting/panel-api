@@ -6,6 +6,8 @@ use axum::{
 
 pub struct SnowflakePath(pub i64);
 
+pub struct NestedSnowflakePath(pub i64, pub i64);
+
 pub struct MemberRolePath {
     pub user_id: i64,
     pub role_id: i64,
@@ -26,6 +28,20 @@ impl<S: Send + Sync> FromRequestParts<S> for SnowflakePath {
         }
 
         Ok(Self(value))
+    }
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for NestedSnowflakePath {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let Path((parent, child)) = Path::<(i64, i64)>::from_request_parts(parts, state)
+            .await
+            .map_err(|_| ApiError::BadRequest("Invalid snowflake ID"))?;
+        if parent <= 0 || child <= 0 {
+            return Err(ApiError::BadRequest("Invalid snowflake ID"));
+        }
+        Ok(Self(parent, child))
     }
 }
 

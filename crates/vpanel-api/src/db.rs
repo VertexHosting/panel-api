@@ -15,6 +15,7 @@ pub mod users;
 pub mod verification_tokens;
 pub mod vnode_locations;
 pub mod vnodes;
+pub mod webhooks;
 pub mod worker_ids;
 pub mod workspaces;
 

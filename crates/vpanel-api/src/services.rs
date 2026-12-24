@@ -19,6 +19,7 @@ pub mod themes;
 pub mod users;
 pub mod vnode_locations;
 pub mod vnodes;
+pub mod webhooks;
 pub mod workspaces;
 
 use self::{
@@ -28,7 +29,8 @@ use self::{
     instances::InstanceService, panel_config::PanelConfigService,
     panel_settings::PanelSettingsService, profile::ProfileService, rate_limits::RateLimitService,
     roles::RoleService, sessions::SessionService, themes::ThemeService, users::UserService,
-    vnode_locations::VNodeLocationService, vnodes::VNodeService, workspaces::WorkspaceService,
+    vnode_locations::VNodeLocationService, vnodes::VNodeService, webhooks::WebhookService,
+    workspaces::WorkspaceService,
 };
 use crate::{integrations::mail::MailService, security::passwords::PasswordService};
 use sqlx::PgPool;
@@ -53,6 +55,7 @@ pub struct Services {
     pub users: UserService,
     pub vnode_locations: VNodeLocationService,
     pub vnodes: VNodeService,
+    pub webhooks: WebhookService,
     pub workspaces: WorkspaceService,
 }
 
@@ -69,15 +72,22 @@ impl Services {
         let rate_limits = RateLimitService::new(pool.clone());
         let context = ServiceContext::new(pool.clone(), ids.clone(), access.clone());
 
+        let publisher = crate::webhooks::WebhookPublisher::new(ids.clone());
         let auth = AuthService::new(
             pool.clone(),
             ids.clone(),
             passwords.clone(),
             mail,
             rate_limits.clone(),
+            publisher.clone(),
         );
 
-        let profile = ProfileService::new(pool.clone(), passwords, rate_limits.clone());
+        let profile = ProfileService::new(
+            pool.clone(),
+            passwords,
+            rate_limits.clone(),
+            publisher.clone(),
+        );
 
         let vnodes = VNodeService::new(context.clone(), encryption.clone());
 
@@ -93,10 +103,17 @@ impl Services {
             panel_config: PanelConfigService::new(context.clone()),
             panel_settings: PanelSettingsService::new(context.clone(), encryption.clone()),
             themes: ThemeService::new(context.clone()),
-            users: UserService::new(pool.clone(), ids, access.clone(), auth.clone()),
+            users: UserService::new(
+                pool.clone(),
+                ids,
+                access.clone(),
+                auth.clone(),
+                publisher.clone(),
+            ),
             vnode_locations: VNodeLocationService::new(context.clone()),
+            webhooks: WebhookService::new(context.clone(), encryption.clone()),
             workspaces: WorkspaceService::new(context.clone()),
-            instances: InstanceService::new(context, vnodes.clone()),
+            instances: InstanceService::new(context, vnodes.clone(), publisher.clone()),
             vnodes,
             encryption,
             access,
@@ -105,7 +122,7 @@ impl Services {
             audit: AuditService::new(pool.clone()),
             health: HealthService::new(pool.clone()),
             profile,
-            sessions: SessionService::new(pool),
+            sessions: SessionService::new(pool, publisher),
             rate_limits,
         }
     }

@@ -1,5 +1,8 @@
 #[derive(Debug, thiserror::Error)]
 pub enum AccessError {
+    #[error(transparent)]
+    Webhook(#[from] crate::webhooks::PublishError),
+
     #[error("{0}")]
     Validation(&'static str),
 

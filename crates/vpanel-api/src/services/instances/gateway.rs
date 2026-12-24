@@ -1,4 +1,8 @@
+mod notifications;
+
+use self::notifications::RemoteChange;
 use super::{InstanceScope, is_valid_remote_id, menus::MenuImport};
+use crate::webhooks::events::Event;
 use crate::{
     db::instances::{self, menu_imports},
     permissions::Permission::{self, *},
@@ -116,8 +120,19 @@ impl InstanceService {
             .await?;
         let mut start = Request::new(Body::empty());
         *start.method_mut() = Method::POST;
-        self.forward_instance_request(actor, scope, id, "start".into(), start, None)
-            .await
+        let response = self
+            .forward_instance_request(actor, scope, id, "start".into(), start, None)
+            .await?;
+        self.webhooks
+            .after_remote_change(
+                self.context.pool(),
+                Event::InstanceRestarted,
+                json!({
+                    "instance_id": id.to_string(), "vnode_id": row.vnode_id.to_string()
+                }),
+            )
+            .await;
+        Ok(response)
     }
 
     pub(crate) async fn forward_instance_request(
@@ -178,8 +193,11 @@ impl InstanceService {
                     "Only missing vNode records can be unregistered",
                 ));
             }
-            return self.finish_delete(id).await;
+            return self
+                .finish_delete(id, row.vnode_id, Event::InstanceUnregistered)
+                .await;
         }
+        let mut change = RemoteChange::new(id, row.vnode_id);
         let mut outgoing = node
             .request(method.clone(), &target)
             .map_err(ApiError::Node)?;
@@ -187,6 +205,11 @@ impl InstanceService {
             && let Some(query) = request.uri().query()
         {
             let pairs = url::form_urlencoded::parse(query.as_bytes()).collect::<Vec<_>>();
+            if !reading && path != "files" {
+                for (field, value) in &pairs {
+                    change.file_field(field, value);
+                }
+            }
             outgoing = outgoing.query(&pairs);
         }
         let transfer =
@@ -209,6 +232,9 @@ impl InstanceService {
                     .map_err(|_| ApiError::BadRequest("Invalid JSON"))?;
                 if !value.is_object() {
                     return Err(ApiError::BadRequest("Expected a JSON object"));
+                }
+                if path == "files" {
+                    change.file_operation(&value);
                 }
                 outgoing = outgoing.json(&value);
             }
@@ -270,6 +296,7 @@ impl InstanceService {
                 .content_length()
                 .ok_or(ApiError::Node(Failure::InvalidResponse))?;
             let disposition = if backup_download {
+                change.notify(self, Event::BackupDownloadStarted).await;
                 let key = path.split('/').nth(1).ok_or(ApiError::NotFound)?;
                 format!("attachment; filename=backup-{key}.tar.gz")
             } else {
@@ -296,7 +323,7 @@ impl InstanceService {
         {
             return Ok((
                 [(header::CONTENT_TYPE, "application/x-ndjson")],
-                Body::from_stream(result.bytes_stream()),
+                change.file_stream(self, result),
             )
                 .into_response());
         }
@@ -305,7 +332,9 @@ impl InstanceService {
             if status != StatusCode::NO_CONTENT {
                 return Err(ApiError::Node(Failure::Unconfirmed));
             }
-            return self.finish_delete(id).await;
+            return self
+                .finish_delete(id, row.vnode_id, Event::InstanceDeleted)
+                .await;
         }
         if let Some(import) = import {
             let attempt = data["attempt"]
@@ -326,6 +355,9 @@ impl InstanceService {
                     json!("skipped")
                 }
             };
+        }
+        if !reading {
+            change.confirm(self, &method, &path, &data).await;
         }
         if path == "provisioning"
             && let Some(attempt) = data["attempt"].as_str()
@@ -358,16 +390,27 @@ impl InstanceService {
         .into_response())
     }
 
-    async fn finish_delete(&self, id: i64) -> Result<Response, ApiError> {
+    async fn finish_delete(
+        &self,
+        id: i64,
+        vnode_id: i64,
+        event: Event,
+    ) -> Result<Response, ApiError> {
         let mut tx = self
             .context
             .pool()
             .begin()
             .await
             .map_err(ServiceError::from)?;
-        instances::remove_instance(&mut tx, id)
+        if instances::remove_instance(&mut tx, id)
             .await
-            .map_err(ServiceError::from)?;
+            .map_err(ServiceError::from)?
+        {
+            self.webhooks
+                .instance_event(&mut tx, event, id, vnode_id)
+                .await
+                .map_err(ServiceError::from)?;
+        }
         tx.commit().await.map_err(ServiceError::from)?;
         Ok(ApiResponse::ok(json!({"deleted":true})).into_response())
     }

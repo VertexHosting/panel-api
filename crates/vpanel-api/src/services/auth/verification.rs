@@ -1,4 +1,5 @@
 use super::{AuthError, AuthService, validation};
+use crate::webhooks::events::Event;
 use crate::{
     db::{Transaction, sessions, users, verification_tokens},
     security::tokens::{self, Token},
@@ -154,6 +155,9 @@ impl AuthService {
                 VerificationPurpose::ChangeEmail,
                 None,
             )
+            .await?;
+        self.webhooks
+            .user_event(&mut transaction, Event::UserEmailChangeRequested, user.id)
             .await?;
         transaction.commit().await?;
 
@@ -336,6 +340,17 @@ impl AuthService {
         let delivery = self
             .prepare_verification_email(&mut transaction, user.id, &email, purpose, None)
             .await?;
+        self.webhooks
+            .user_event(
+                &mut transaction,
+                match purpose {
+                    VerificationPurpose::VerifyEmail => Event::UserVerificationRequested,
+                    VerificationPurpose::Setup => Event::UserSetupRequested,
+                    _ => Event::UserPasswordResetRequested,
+                },
+                user.id,
+            )
+            .await?;
         transaction.commit().await?;
 
         self.queue_verification_email(delivery).await;
@@ -399,6 +414,17 @@ impl AuthService {
         sessions::delete_all_sessions(&mut transaction, user.id).await?;
         verification_tokens::delete_user_verification_tokens(&mut transaction, user.id).await?;
 
+        self.webhooks
+            .user_event(
+                &mut transaction,
+                if matches!(action, VerificationPurpose::Setup) {
+                    Event::UserSetupCompleted
+                } else {
+                    Event::UserPasswordReset
+                },
+                user.id,
+            )
+            .await?;
         transaction.commit().await?;
 
         Ok(())
@@ -467,6 +493,17 @@ impl AuthService {
             }
         }
 
+        self.webhooks
+            .user_event(
+                &mut transaction,
+                match purpose {
+                    VerificationPurpose::VerifyIp => Event::UserLoginIpVerified,
+                    VerificationPurpose::ChangeEmail => Event::UserEmailChanged,
+                    _ => Event::UserEmailVerified,
+                },
+                user.id,
+            )
+            .await?;
         transaction.commit().await?;
 
         Ok(())

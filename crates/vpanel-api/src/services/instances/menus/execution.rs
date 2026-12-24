@@ -142,8 +142,15 @@ impl InstanceService {
             _ => return Err(ServiceError::Validation("This item is read-only")),
         };
         let guest = self.menu_guest(tx, actor, row, menu, Some(item_id)).await?;
-        if let Some(value) = value {
-            guest.run(&item, "set", Some(&value)).await?;
+        if let Some(value) = value.as_deref() {
+            guest.run(&item, "set", Some(value)).await?;
+        } else {
+            guest.run(&item, "run", None).await?;
+        }
+        self.webhooks.after_remote_change(self.context.pool(), crate::webhooks::events::Event::InstanceMenuActionExecuted,
+            serde_json::json!({"instance_id": id.to_string(), "application_id": guest.application,
+                "menu_id": menu_id.to_string(), "item_id": item_id.to_string()})).await;
+        if value.is_some() {
             // The getter reports the persisted value, even when the app normalizes it.
             let mut result = read(&guest, &item).await;
             if result.error.is_some() {
@@ -155,7 +162,6 @@ impl InstanceService {
             return Ok(result);
         }
 
-        guest.run(&item, "run", None).await?;
         Ok(MenuItemValue {
             id: item_id.to_string(),
             value: None,

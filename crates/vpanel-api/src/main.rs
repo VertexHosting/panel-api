@@ -15,6 +15,7 @@ mod server;
 mod services;
 mod state;
 mod types;
+mod webhooks;
 
 use cli::Command;
 use config::Config;
@@ -106,6 +107,11 @@ async fn main() -> Result<()> {
     );
     let monitoring = tokio::spawn(services.vnodes.clone().monitor_nodes());
     let imports = tokio::spawn(services.instances.clone().monitor_menu_imports());
+    let webhooks = webhooks::worker::WebhookWorker::start(
+        pool.clone(),
+        config.database_url,
+        services.encryption.clone(),
+    );
     let state = state::new(services, config.trusted_proxies);
 
     tracing::info!("Authentication, permissions, sessions and email worker initialized");
@@ -126,6 +132,7 @@ async fn main() -> Result<()> {
     let _ = imports.await;
     monitoring.abort();
     let _ = monitoring.await;
+    webhooks.shutdown().await;
 
     // 6. Release worker ownership before closing the shared pool.
     let release_result = lease.release().await;

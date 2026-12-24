@@ -16,6 +16,7 @@ mod themes;
 mod users;
 mod vnode_locations;
 mod vnodes;
+mod webhooks;
 mod workspaces;
 
 use crate::{
@@ -107,6 +108,7 @@ fn admin_routes(state: AppState) -> Router<AppState> {
         .merge(users::admin_routes())
         .merge(vnode_locations::admin_routes())
         .merge(vnodes::admin_routes())
+        .merge(webhooks::admin_routes())
         .merge(workspaces::admin_routes())
         .route_layer(middleware::from_extractor_with_state::<AdminAccess, _>(
             state,

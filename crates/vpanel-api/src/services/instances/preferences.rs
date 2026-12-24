@@ -146,7 +146,7 @@ impl InstanceService {
             .ok_or(ServiceError::NotFound("Instance not found"))?;
         setting.authorize(&current, scope, &row)?;
 
-        let (action, details) = match setting {
+        let (action, mut details) = match setting {
             InstancePreference::SetApplication(input) => {
                 preferences::set_primary_application(&mut tx, id, &input.application_id).await?;
                 (
@@ -177,6 +177,7 @@ impl InstanceService {
                 )
             }
         };
+        details["vnode_id"] = json!(row.vnode_id.to_string());
         self.context
             .record_audit_event(
                 &mut tx,
@@ -199,11 +200,23 @@ impl InstanceService {
         instance_id: i64,
         favorite: bool,
     ) -> Result<(), ServiceError> {
-        self.get_instance(actor, InstanceScope::Workspace, instance_id)
+        let row = self
+            .get_instance(actor, InstanceScope::Workspace, instance_id)
             .await?;
         let user_id = actor.principal.session()?.user_id;
-        instances::set_instance_favorite(self.context.pool(), favorite, user_id, instance_id)
-            .await?;
+        let mut tx = self.context.pool().begin().await?;
+        if instances::set_instance_favorite(&mut tx, favorite, user_id, instance_id).await? {
+            use crate::webhooks::events::Event;
+            let event = if favorite {
+                Event::InstanceFavorited
+            } else {
+                Event::InstanceUnfavorited
+            };
+            self.webhooks.publish(&mut tx, event, json!({
+                "user_id": user_id.to_string(), "instance_id": instance_id.to_string(), "vnode_id": row.vnode_id.to_string(),
+            })).await?;
+        }
+        tx.commit().await?;
         Ok(())
     }
 }
