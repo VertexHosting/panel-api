@@ -2,9 +2,11 @@ use super::{AuthError, AuthService, validation};
 use crate::webhooks::events::Event;
 use crate::{
     db::{Transaction, sessions, users, verification_tokens},
+    integrations::mail::{ActionTemplate, Email},
     security::tokens::{self, Token},
     services::sessions::Principal,
 };
+use zeroize::Zeroizing;
 
 #[derive(Clone, Copy)]
 pub enum VerificationPurpose {
@@ -13,15 +15,6 @@ pub enum VerificationPurpose {
     ResetPassword,
     ChangeEmail,
     VerifyIp,
-}
-
-pub(crate) struct VerificationEmail {
-    panel: String,
-    id: i64,
-    email: String,
-    body: String,
-    token: String,
-    purpose: VerificationPurpose,
 }
 
 impl VerificationPurpose {
@@ -45,40 +38,50 @@ impl VerificationPurpose {
         }
     }
 
-    fn path(self) -> &'static str {
+    fn template(self, panel: &str, login_ip: Option<&str>) -> ActionTemplate {
         match self {
-            Self::VerifyEmail => "auth/verify-email",
-            Self::Setup => "auth/setup",
-            Self::ResetPassword => "auth/reset-password",
-            Self::ChangeEmail => "auth/verify-email-change",
-            Self::VerifyIp => "auth/recognize-ip",
-        }
-    }
-
-    fn subject(self, panel: &str) -> String {
-        match self {
-            Self::VerifyEmail => format!("Verify your email for {panel}"),
-            Self::Setup => format!("Set up your {panel} account"),
-            Self::ResetPassword => format!("Reset your {panel} password"),
-            Self::ChangeEmail => format!("Confirm your new email for {panel}"),
-            Self::VerifyIp => format!("Review your {panel} login attempt from an unrecognized IP"),
-        }
-    }
-
-    fn body(self) -> &'static str {
-        match self {
-            Self::VerifyEmail => {
-                "Verify your email address to finish creating your account. This link expires in 24 hours."
-            }
-            Self::Setup => {
-                "An administrator created an account for you. Verify your email and set your password using this link within 24 hours."
-            }
-            Self::ResetPassword => {
-                "Use the link below to reset your password. This link expires in 30 minutes."
-            }
-            Self::ChangeEmail => "Confirm your new email address using this link within one hour.",
+            Self::VerifyEmail => ActionTemplate {
+                path: "auth/verify-email",
+                subject: format!("Verify your email for {panel}"),
+                heading: "Verify your email.",
+                body: "Confirm your email address to finish creating your account.".into(),
+                button: "Verify email",
+                notice: "If you didn’t create an account, you can ignore this email.",
+            },
+            Self::Setup => ActionTemplate {
+                path: "auth/setup",
+                subject: format!("Set up your {panel} account"),
+                heading: "Welcome aboard.",
+                body: "An administrator created an account for you. Confirm your email and choose a password to get started.".into(),
+                button: "Set up account",
+                notice: "If you weren’t expecting an invitation, you can ignore this email.",
+            },
+            Self::ResetPassword => ActionTemplate {
+                path: "auth/reset-password",
+                subject: format!("Reset your {panel} password"),
+                heading: "Reset your password.",
+                body: "We received a request to reset your password. Choose a new one to get back into your account.".into(),
+                button: "Reset password",
+                notice: "If you didn’t request a reset, you can ignore this email. Your password won’t change.",
+            },
+            Self::ChangeEmail => ActionTemplate {
+                path: "auth/verify-email-change",
+                subject: format!("Confirm your new email for {panel}"),
+                heading: "Confirm your new email.",
+                body: "Once you confirm this address, you’ll use it to sign in to your account.".into(),
+                button: "Confirm email",
+                notice: "If you didn’t request this change, don’t confirm the address.",
+            },
             Self::VerifyIp => {
-                "Only approve this address if you tried to sign in. The link expires in one hour. If this wasn't you, do not approve it. Change your password right away."
+                let ip = login_ip.unwrap_or("an unrecognized IP address");
+                ActionTemplate {
+                    path: "auth/recognize-ip",
+                    subject: format!("Review your {panel} login attempt from an unrecognized IP"),
+                    heading: "Was this you?",
+                    body: format!("Someone entered your correct password from {ip}. Only approve this address if you tried to sign in."),
+                    button: "Review sign-in",
+                    notice: "If this wasn’t you, don’t approve the address. Change your password right away.",
+                }
             }
         }
     }
@@ -161,7 +164,7 @@ impl AuthService {
             .await?;
         transaction.commit().await?;
 
-        self.queue_verification_email(delivery).await;
+        self.queue_verification_email(delivery);
 
         Ok(())
     }
@@ -229,7 +232,7 @@ impl AuthService {
         email: &str,
         purpose: VerificationPurpose,
         login_ip: Option<&str>,
-    ) -> Result<VerificationEmail, AuthError> {
+    ) -> Result<Email, AuthError> {
         // Check before replacing an outstanding link. Queue the email after commit.
         Self::require_mail(&mut **transaction).await?;
         let token = Token::verification()?;
@@ -252,44 +255,25 @@ impl AuthService {
             return Err(AuthError::LoginEmailCooldown);
         }
 
-        let mut body = purpose.body().to_owned();
-        if let Some(ip) = login_ip {
-            body = format!("Someone entered your correct password from IP address {ip}.\n\n{body}");
-        } else {
-            body.push_str("\n\nIf you didn't request this, you can ignore this email.");
-        }
-
-        Ok(VerificationEmail {
-            panel: crate::db::panel_config::get_panel_config(&mut **transaction)
-                .await?
-                .panel_name,
-            id,
-            email: email.to_owned(),
-            body,
-            token: token.raw,
-            purpose,
+        let panel = crate::db::panel_config::get_panel_config(&mut **transaction)
+            .await?
+            .panel_name;
+        Ok(Email {
+            action: purpose.template(&panel, login_ip),
+            panel,
+            verification_id: id,
+            recipient: email.to_owned(),
+            lifetime_seconds: purpose.lifetime_seconds(),
+            token: Zeroizing::new(token.raw),
         })
     }
 
-    pub(crate) async fn queue_verification_email(&self, delivery: VerificationEmail) -> bool {
-        let purpose = delivery.purpose;
-
-        let result = self
-            .mail
-            .send_action(
-                &delivery.email,
-                &purpose.subject(&delivery.panel),
-                &format!("{}\n\n{}", delivery.panel, delivery.body),
-                purpose.path(),
-                &delivery.token,
-                delivery.id,
-            )
-            .await;
-
-        if let Err(error) = result {
+    pub(crate) fn queue_verification_email(&self, delivery: Email) -> bool {
+        let action = delivery.action.path;
+        if let Err(error) = self.mail.send_action(delivery) {
             // Keep recovery responses generic, including during provider outages.
             // Raw tokens are never persisted or logged; a resend issues a new one.
-            tracing::error!(%error, purpose = purpose.as_str(), "Could not deliver verification email");
+            tracing::error!(%error, action, "Could not deliver verification email");
             return false;
         }
         true
@@ -353,7 +337,7 @@ impl AuthService {
             .await?;
         transaction.commit().await?;
 
-        self.queue_verification_email(delivery).await;
+        self.queue_verification_email(delivery);
 
         Ok(())
     }

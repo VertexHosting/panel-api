@@ -1,7 +1,9 @@
 use std::{env, fs, io, path::PathBuf};
 
 fn main() -> io::Result<()> {
-    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../db/migrations");
+    // Cargo runs this script in the package directory. Shared target caches can
+    // outlive a checkout, so never bake its absolute paths into the migration list.
+    let directory = PathBuf::from("../../db/migrations");
     println!("cargo::rerun-if-changed={}", directory.display());
 
     // dbox names each directory with a sortable timestamp and a description.
@@ -26,7 +28,9 @@ fn main() -> io::Result<()> {
     let mut migrations = String::from("&[\n");
     for id in ids {
         let path = directory.join(&id).join("up.sql");
-        migrations.push_str(&format!("    ({id:?}, include_str!({path:?})),\n"));
+        migrations.push_str(&format!(
+            "    ({id:?}, include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/\", {path:?}))),\n"
+        ));
     }
     migrations.push_str("]\n");
 

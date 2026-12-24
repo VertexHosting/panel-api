@@ -1,8 +1,8 @@
 pub mod editor;
 
 use crate::{
-    db::themes::{ThemeAsset, ThemeSummary},
-    extractors::{path::SnowflakePath, permissions::Require},
+    db::themes::{ThemeAsset, ThemeChoice, ThemeSummary},
+    extractors::{json::Json, path::SnowflakePath, permissions::Require},
     permissions::Permission,
     response::{ApiError, ApiResponse},
     state::AppState,
@@ -20,8 +20,54 @@ use vertex_theme::{MAX_PACKAGE_BYTES, Theme};
 static IMPORTS: Semaphore = Semaphore::const_new(2);
 
 type Viewer = Require<{ Permission::ThemesView as u16 }>;
+type ProfileViewer = Require<{ Permission::ProfileView as u16 }>;
 
 type AssetPath = Result<Path<(i64, String)>, PathRejection>;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThemeAvailabilityRequest {
+    user_selectable: bool,
+    revision: i32,
+}
+
+pub async fn list_selectable_themes(
+    State(state): State<AppState>,
+    _: ProfileViewer,
+) -> Result<ApiResponse<Vec<ThemeChoice>>, ApiError> {
+    Ok(ApiResponse::ok(
+        state.services.themes.list_selectable_themes().await?,
+    ))
+}
+
+pub async fn get_selectable_thumbnail(
+    State(state): State<AppState>,
+    _: ProfileViewer,
+    SnowflakePath(id): SnowflakePath,
+) -> Result<impl IntoResponse, ApiError> {
+    Ok(content(
+        state.services.themes.get_selectable_thumbnail(id).await?,
+    ))
+}
+
+pub async fn set_theme_availability(
+    State(state): State<AppState>,
+    user: Viewer,
+    SnowflakePath(id): SnowflakePath,
+    Json(input): Json<ThemeAvailabilityRequest>,
+) -> Result<ApiResponse<()>, ApiError> {
+    state
+        .services
+        .themes
+        .set_theme_availability(
+            &user.actor.principal,
+            id,
+            input.revision,
+            input.user_selectable,
+        )
+        .await?;
+    Ok(ApiResponse::ok(()))
+}
 
 pub async fn list_themes(
     State(state): State<AppState>,

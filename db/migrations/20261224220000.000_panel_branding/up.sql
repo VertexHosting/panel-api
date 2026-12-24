@@ -1,0 +1,1 @@
+ALTER TABLE panel_settings ADD COLUMN show_branding BOOLEAN NOT NULL DEFAULT TRUE;

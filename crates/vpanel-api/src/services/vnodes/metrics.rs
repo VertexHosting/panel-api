@@ -165,6 +165,8 @@ pub struct PortPool {
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub(in crate::services) public_address: Option<String>,
     assigned: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    assigned_ports: Vec<PortRange>,
     available_count: u64,
     available: Vec<PortRange>,
 }

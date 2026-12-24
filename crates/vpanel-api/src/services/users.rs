@@ -186,7 +186,7 @@ impl UserService {
             .await?;
         Ok(UserMailResult {
             id: id.to_string(),
-            email_queued: Some(self.auth.queue_verification_email(delivery).await),
+            email_queued: Some(self.auth.queue_verification_email(delivery)),
         })
     }
 
@@ -253,10 +253,7 @@ impl UserService {
             "user.profile_updated"
         };
         self.commit_user_change(tx, principal, id, action).await?;
-        let email_queued = match delivery {
-            Some(delivery) => Some(self.auth.queue_verification_email(delivery).await),
-            None => None,
-        };
+        let email_queued = delivery.map(|email| self.auth.queue_verification_email(email));
         Ok(UserMailResult {
             id: id.to_string(),
             email_queued,
@@ -367,7 +364,7 @@ impl UserService {
             .await?;
         Ok(UserMailResult {
             id: id.to_string(),
-            email_queued: Some(self.auth.queue_verification_email(delivery).await),
+            email_queued: Some(self.auth.queue_verification_email(delivery)),
         })
     }
 

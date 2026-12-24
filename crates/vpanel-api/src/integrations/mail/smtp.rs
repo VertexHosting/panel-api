@@ -1,8 +1,11 @@
-use super::Email;
+use super::{
+    Email,
+    template::{EmailBody, LOGO_ID},
+};
 use crate::config::mail::{Security, SmtpConfig};
 use lettre::{
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
-    message::{Mailbox, header::ContentType},
+    message::{Attachment, Mailbox, MultiPart, SinglePart, header::ContentType},
     transport::smtp::{Error as SmtpError, authentication::Credentials},
 };
 use std::time::Duration;
@@ -28,7 +31,7 @@ pub(super) async fn send(
     email: &Email,
     name: String,
     address: &str,
-    body: String,
+    body: EmailBody,
 ) -> Result<(), &'static str> {
     let mailer = client(config, password)?;
     let message = message(email, name, address, body)?;
@@ -90,7 +93,7 @@ fn message(
     email: &Email,
     name: String,
     address: &str,
-    body: String,
+    body: EmailBody,
 ) -> Result<Message, &'static str> {
     let sender = address.parse().map_err(|_| "Invalid SMTP sender address")?;
     let recipient = email
@@ -98,11 +101,23 @@ fn message(
         .parse()
         .map_err(|_| "Invalid SMTP recipient address")?;
 
+    let parts = if let Some(logo) = body.logo {
+        let png = ContentType::parse("image/png").map_err(|_| "Invalid logo content type")?;
+        let image = Attachment::new_inline(LOGO_ID.to_owned()).body(logo.to_vec(), png);
+        let html = MultiPart::related()
+            .singlepart(SinglePart::html(body.html))
+            .singlepart(image);
+        MultiPart::alternative()
+            .singlepart(SinglePart::plain(body.text))
+            .multipart(html)
+    } else {
+        MultiPart::alternative_plain_html(body.text, body.html)
+    };
+
     Message::builder()
         .from(Mailbox::new((!name.is_empty()).then_some(name), sender))
         .to(Mailbox::new(None, recipient))
-        .subject(&email.subject)
-        .header(ContentType::TEXT_PLAIN)
-        .body(body)
+        .subject(&email.action.subject)
+        .multipart(parts)
         .map_err(|_| "Could not compose the SMTP message")
 }

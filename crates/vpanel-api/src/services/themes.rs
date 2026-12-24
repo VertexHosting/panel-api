@@ -3,7 +3,10 @@ use super::{
     sessions::Principal,
 };
 use crate::{
-    db::themes::{self, ThemeAsset, ThemeFile, ThemeSummary},
+    db::{
+        themes::{self, ThemeAsset, ThemeChoice, ThemeFile, ThemeSummary},
+        users,
+    },
     permissions::Permission,
 };
 use serde_json::json;
@@ -20,6 +23,56 @@ impl ThemeService {
 
     pub async fn list_themes(&self) -> Result<Vec<ThemeSummary>, ServiceError> {
         Ok(themes::list_themes(self.context.pool()).await?)
+    }
+
+    pub async fn list_selectable_themes(&self) -> Result<Vec<ThemeChoice>, ServiceError> {
+        Ok(themes::list_selectable_themes(self.context.pool()).await?)
+    }
+
+    pub async fn get_selectable_thumbnail(&self, id: i64) -> Result<ThemeAsset, ServiceError> {
+        themes::get_selectable_thumbnail(self.context.pool(), id)
+            .await?
+            .ok_or(ServiceError::NotFound("Theme thumbnail not found"))
+    }
+
+    pub async fn set_theme_availability(
+        &self,
+        user: &Principal,
+        id: i64,
+        revision: i32,
+        user_selectable: bool,
+    ) -> Result<(), ServiceError> {
+        let (mut tx, actor) = self
+            .context
+            .access
+            .begin_admin_transaction(user, Permission::ThemesApply)
+            .await?;
+        actor.require(Permission::PanelConfigView)?;
+        actor.require(Permission::PanelConfigActivate)?;
+        actor.require(Permission::ThemesView)?;
+
+        if !themes::set_theme_availability(&mut tx, id, revision, user_selectable).await? {
+            return Err(ServiceError::Conflict(
+                "The theme changed. Refresh the theme library and try again.",
+            ));
+        }
+        if !user_selectable {
+            users::clear_theme_preferences(&mut tx, id).await?;
+        }
+        self.context
+            .record_audit_event(
+                &mut tx,
+                AuditEvent {
+                    actor: *user,
+                    resource: "theme",
+                    resource_id: id,
+                    action: "theme.availability_updated",
+                    details: json!({"user_selectable": user_selectable, "revision": revision}),
+                },
+            )
+            .await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     pub async fn get_theme_file(&self, id: i64) -> Result<ThemeFile, ServiceError> {

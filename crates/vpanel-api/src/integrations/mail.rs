@@ -1,5 +1,6 @@
 mod error;
 pub(crate) mod smtp;
+mod template;
 mod transport;
 mod worker;
 
@@ -10,16 +11,17 @@ use tokio::sync::mpsc;
 use zeroize::Zeroizing;
 
 pub use self::{error::MailError, worker::MailWorker};
+pub(crate) use template::ActionTemplate;
 
 const QUEUE_CAPACITY: usize = 32;
 
-struct Email {
-    recipient: String,
-    subject: String,
-    body: String,
-    path: &'static str,
-    token: Zeroizing<String>,
-    verification_id: i64,
+pub(crate) struct Email {
+    pub recipient: String,
+    pub panel: String,
+    pub action: ActionTemplate,
+    pub lifetime_seconds: i32,
+    pub token: Zeroizing<String>,
+    pub verification_id: i64,
 }
 
 #[derive(Clone)]
@@ -39,24 +41,7 @@ impl MailService {
         Ok((Self { queue }, worker))
     }
 
-    pub async fn send_action(
-        &self,
-        recipient: &str,
-        subject: &str,
-        body: &str,
-        path: &'static str,
-        token: &str,
-        verification_id: i64,
-    ) -> Result<(), MailError> {
-        let email = Email {
-            recipient: recipient.to_owned(),
-            subject: subject.to_owned(),
-            body: body.to_owned(),
-            path,
-            token: Zeroizing::new(token.to_owned()),
-            verification_id,
-        };
-
+    pub(crate) fn send_action(&self, email: Email) -> Result<(), MailError> {
         // Delivery runs separately so recovery timing does not expose provider calls.
         self.queue
             .try_send(email)

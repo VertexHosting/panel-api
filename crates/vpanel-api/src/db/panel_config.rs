@@ -19,6 +19,7 @@ pub struct PublicConfig {
     pub appearance: Appearance,
     pub theme_id: Option<String>,
     pub registration_enabled: bool,
+    pub show_branding: bool,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -49,7 +50,8 @@ pub async fn get_panel_config<'e>(
     executor: impl Executor<'e, Database = Postgres>,
 ) -> Result<PublicConfig, sqlx::Error> {
     sqlx::query_as(
-        "SELECT panel_name, appearance, theme_id::text, registration_enabled FROM vpanel_config WHERE active",
+        "SELECT p.panel_name, p.appearance, p.theme_id::text, p.registration_enabled, s.show_branding
+         FROM vpanel_config p CROSS JOIN panel_settings s WHERE p.active",
     )
     .fetch_one(executor)
     .await

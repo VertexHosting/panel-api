@@ -112,6 +112,7 @@ pub async fn initialize_panel_settings(
         let id = ids.next()?;
         let mut settings = PanelSettings {
             id,
+            show_branding: seed.show_branding,
             frontend_url: seed.frontend_url.to_string(),
             extension_origin: None,
             email_from_address: seed.sender_address,
@@ -191,6 +192,7 @@ fn decrypt(
 
 fn mail_config(settings: PanelSettings, encryption: &EncryptionService) -> Result<MailConfig> {
     Ok(MailConfig {
+        show_branding: settings.show_branding,
         delivery: provider(settings.mail_provider, &settings, encryption)?,
         sender_address: mail::address(&settings.email_from_address)
             .map_err(AppError::Configuration)?,

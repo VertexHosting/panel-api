@@ -257,8 +257,8 @@ PUT replaces the settings using the same input format as creation. The URL
 provides the immutable name. Pass both families explicitly when editing a
 bridge. A bridge with custom blocked destinations requires its original list,
 which vNode does not expose on GET. Adopted bridges can be read-only. Release
-pool assignments before replacing or deleting a pool. Remove dependent pools
-and interfaces before changing bridge addressing or deleting a bridge.
+assignments before editing an IP pool or deleting either type of pool. Remove
+dependent pools and interfaces before changing bridge addressing or deleting a bridge.
 
 Creation and replacement accept JSON up to 64 KiB. Bridge names allow 15 characters and pool
 names allow 48. Use letters, digits, hyphens and underscores, starting with a
@@ -277,7 +277,10 @@ address below with an IP configured on the node before submitting.
 Open **Administration → vNodes → Allocations** on the chosen vNode. Use
 **Add allocations** to create a port pool for a local IP, protocol and managed
 bridge. Enter individual ports or ranges such as `8080, 25000-25100`. TCP
-and UDP use separate pools. Select a pool name to edit or delete an unused pool.
+and UDP use separate pools. Select the pool name to edit its ranges and
+reservations. While ports are assigned, keep the same bridge, protocol and
+listen address. Every assigned port must stay in the pool and outside reservations.
+The optional `assigned_ports` field lists those ranges on supported vNodes.
 
 **Assign** maps a free port to a guest port on a compatible interface. IPv6
 needs a static IPv6 address on the same bridge, and IPv4 needs a static IPv4

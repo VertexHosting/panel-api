@@ -1,7 +1,7 @@
 # Outbound webhooks
 
 Open **Administration → Webhooks → Preview event**. Choose **Instances → Instance suspended**.
-The sample uses instance `42` on vNode `7`. Try instance `43`, then click **Match sample**.
+The sample uses instance `46` on vNode `2`. Try instance `47`, then click **Match sample**.
 The preview only changes the example in your browser.
 
 ## Connect a receiver
@@ -38,12 +38,12 @@ stop and start, so subscribing to all three actions can produce three deliveries
 
 Panel IDs are decimal strings. Application IDs are 32 lowercase hexadecimal
 characters and require an `instance_id`. File paths match exactly, with no glob
-expansion. For example, use `{"instance_id":"42","path":"/config/settings.toml"}`
+expansion. For example, use `{"instance_id":"46","path":"/config/settings.toml"}`
 with `files.updated` to watch saves to a specific file. For a move, `path` is the
 source. File contents, scripts, credentials and command text are excluded.
 
 Each matching subscription gets its own POST. A panel-wide
-subscription and one for instance `42` both receive the same suspension with a
+subscription and one for instance `46` both receive the same suspension with a
 shared `event_id`, separate `subscription_id` values and distinct `webhook-id` headers.
 The `filters` object shows which scope matched. Retrying shutdown on an already
 suspended instance does not generate another event.
@@ -66,8 +66,8 @@ the original enqueue time. A typical body looks like this when formatted for rea
   "event_id": "1001",
   "timestamp": "2026-12-24T00:00:00Z",
   "subscription_id": "101",
-  "filters": { "instance_id": "42" },
-  "data": { "instance_id": "42", "vnode_id": "7" }
+  "filters": { "instance_id": "46" },
+  "data": { "instance_id": "46", "vnode_id": "2" }
 }
 ```
 
@@ -95,7 +95,7 @@ permissions are unavailable to API keys.
 | GET | `/v1/webhooks/{id}/deliveries/{delivery_id}` |
 
 Create an endpoint with `{"name":"Billing","url":"https://example.com/events"}`.
-Add a subscription with `{"event":"instances.suspended","filters":{"instance_id":"42"}}`.
+Add a subscription with `{"event":"instances.suspended","filters":{"instance_id":"46"}}`.
 On PATCH, omitting `filters` keeps the previous scope and `{}` explicitly clears it.
 Lists return `next_cursor`. Pass it as `before` with an optional `limit` of 1–100.
 

@@ -8,6 +8,11 @@ use axum::{
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
+        .route("/me/themes", get(themes::list_selectable_themes))
+        .route(
+            "/me/themes/{id}/thumbnail",
+            get(themes::get_selectable_thumbnail),
+        )
         .route("/themes/{id}/theme.css", get(themes::get_theme_stylesheet))
         .route("/themes/{id}/assets/{*path}", get(themes::get_theme_asset))
 }
@@ -36,6 +41,10 @@ pub(super) fn admin_routes(state: AppState) -> Router<AppState> {
             get(themes::editor::edit_stored_theme),
         )
         .route("/themes/{id}/download", get(themes::download_theme))
+        .route(
+            "/themes/{id}/availability",
+            put(themes::set_theme_availability),
+        )
         .route("/themes/{id}/thumbnail", get(themes::get_theme_thumbnail))
         .route("/themes/{id}/preview", get(themes::preview_theme))
         .route(

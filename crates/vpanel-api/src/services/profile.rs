@@ -1,6 +1,6 @@
 use crate::webhooks::events::Event;
 use crate::{
-    db::{sessions, users, verification_tokens},
+    db::{panel_config::Appearance, sessions, themes, users, verification_tokens},
     security::passwords::PasswordService,
     services::{
         auth::{AuthError, validation},
@@ -12,6 +12,13 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 
 pub use users::User;
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppearancePreference {
+    Appearance(Option<Appearance>),
+    ThemeId(String),
+}
 
 pub struct UpdateProfileInput {
     pub username: Option<String>,
@@ -43,10 +50,15 @@ impl ProfileService {
     }
 
     pub async fn get_profile(&self, principal: &Principal) -> Result<User, AuthError> {
-        let mut user = users::get_user(&self.pool, principal.session()?.user_id)
+        let user = users::get_user(&self.pool, principal.session()?.user_id)
             .await?
             .ok_or(AuthError::Unauthorized)?;
 
+        user.ensure_account_available()?;
+        Ok(Self::with_profile_picture(user))
+    }
+
+    fn with_profile_picture(mut user: User) -> User {
         if user.use_gravatar {
             let email = user.email.trim().to_lowercase();
             let hash = hex::encode(Sha256::digest(email.as_bytes()));
@@ -56,9 +68,38 @@ impl ProfileService {
             ));
         }
 
-        user.ensure_account_available()?;
+        user
+    }
 
-        Ok(user)
+    pub async fn update_appearance(
+        &self,
+        principal: &Principal,
+        preference: AppearancePreference,
+    ) -> Result<User, AuthError> {
+        let user_id = principal.session()?.user_id;
+        let mut transaction = self.pool.begin().await?;
+        let (appearance, theme_id) = match preference {
+            AppearancePreference::Appearance(layout) => (layout, None),
+            AppearancePreference::ThemeId(value) => {
+                let id = value
+                    .parse::<i64>()
+                    .ok()
+                    .filter(|id| *id > 0)
+                    .ok_or(AuthError::Validation("Invalid theme ID"))?;
+                let layout = themes::lock_selectable_theme(&mut transaction, id)
+                    .await?
+                    .ok_or(AuthError::Validation("This theme is no longer available"))?;
+                (Some(layout), Some(id))
+            }
+        };
+        let user = users::update_appearance(&mut transaction, user_id, appearance, theme_id)
+            .await?
+            .ok_or(AuthError::Unauthorized)?;
+        self.webhooks
+            .user_event(&mut transaction, Event::UserProfileUpdated, user_id)
+            .await?;
+        transaction.commit().await?;
+        Ok(Self::with_profile_picture(user))
     }
 
     pub async fn update_profile(
@@ -99,7 +140,7 @@ impl ProfileService {
             .await?;
         transaction.commit().await?;
 
-        Ok(user)
+        Ok(Self::with_profile_picture(user))
     }
 
     pub async fn change_password(

@@ -22,6 +22,7 @@ pub use recovery::set_frontend_url;
 #[serde(deny_unknown_fields)]
 pub struct UpdatePanelSettingsInput {
     revision: String,
+    show_branding: Option<bool>,
     frontend_url: Option<String>,
     email_from_address: Option<String>,
     email_from_name: Option<String>,
@@ -37,6 +38,7 @@ pub struct UpdatePanelSettingsInput {
 #[derive(Serialize)]
 pub struct PanelSettingsResponse {
     revision: String,
+    show_branding: bool,
     frontend_url: String,
     email_from_address: String,
     email_from_name: String,
@@ -55,6 +57,7 @@ impl From<PanelSettings> for PanelSettingsResponse {
     fn from(settings: PanelSettings) -> Self {
         Self {
             revision: settings.revision.to_string(),
+            show_branding: settings.show_branding,
             frontend_url: settings.frontend_url,
             email_from_address: settings.email_from_address,
             email_from_name: settings.email_from_name,
@@ -110,6 +113,10 @@ impl PanelSettingsService {
             .begin_admin_transaction(user, Permission::PanelConfigView)
             .await?;
 
+        if input.show_branding.is_some() {
+            actor.require(Permission::PanelConfigUpdate)?;
+            actor.require(Permission::PanelConfigActivate)?;
+        }
         if input.frontend_url.is_some() {
             actor.require(Permission::PanelConfigFrontendUrl)?;
         }
@@ -135,6 +142,10 @@ impl PanelSettingsService {
         }
 
         let mut fields = Vec::new();
+        if let Some(value) = input.show_branding {
+            settings.show_branding = value;
+            fields.push("show_branding");
+        }
         if let Some(value) = input.frontend_url {
             let url = mail::frontend(&value).map_err(ServiceError::Validation)?;
             super::extensions::hosting::check_separation(

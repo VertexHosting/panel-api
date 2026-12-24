@@ -195,6 +195,7 @@ impl Connection {
         let token = std::str::from_utf8(&self.token).map_err(|_| Failure::Unauthorized)?;
         let reading = method == Method::GET;
         let deleting = method == Method::DELETE;
+        let editing_port_pool = method == Method::PUT && path.starts_with("/port-pools/");
         let mut request = self
             .client
             .request(method, format!("{}{path}", self.base))
@@ -235,6 +236,9 @@ impl Connection {
             )),
             StatusCode::CONFLICT if deleting => Err(ServiceError::Conflict(
                 "This resource is in use, adopted or no longer managed. Check its dependencies before deleting it.",
+            )),
+            StatusCode::CONFLICT if editing_port_pool => Err(ServiceError::Conflict(
+                "Keep assigned ports in the pool and out of reservations. Check for overlapping pools or pending allocations.",
             )),
             StatusCode::CONFLICT if expected == StatusCode::OK => Err(ServiceError::Conflict(
                 "Check for dependent interfaces, allocations, conflicting ranges or an adopted bridge.",

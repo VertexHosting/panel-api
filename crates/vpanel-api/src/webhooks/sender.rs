@@ -57,12 +57,15 @@ impl WebhookSender {
     // Keep the admin preview on the same JSON format as real deliveries.
     pub fn example(event: &Event) -> Value {
         use super::events::EventFilter;
+        const INSTANCE_ID: &str = "46";
+        const VNODE_ID: &str = "2";
+
         let mut data = serde_json::json!({});
         for filter in event.allowed_filters() {
             let key = serde_json::json!(filter);
             let value = match filter {
-                EventFilter::InstanceId => "42",
-                EventFilter::VNodeId => "7",
+                EventFilter::InstanceId => INSTANCE_ID,
+                EventFilter::VNodeId => VNODE_ID,
                 EventFilter::ApplicationId => "0123456789abcdef0123456789abcdef",
                 EventFilter::Path => "/config/settings.toml",
                 _ => "23",
@@ -74,11 +77,13 @@ impl WebhookSender {
             Event::UserCreated => data["user_id"] = serde_json::json!("23"),
             Event::InstanceCreated
             | Event::InstanceImported
-            | Event::InstanceRegistrationRequested => data["instance_id"] = serde_json::json!("42"),
+            | Event::InstanceRegistrationRequested => {
+                data["instance_id"] = serde_json::json!(INSTANCE_ID)
+            }
             Event::ApplicationCreated => {
                 data["application_id"] = serde_json::json!("0123456789abcdef0123456789abcdef")
             }
-            Event::VNodeCreated => data["vnode_id"] = serde_json::json!("7"),
+            Event::VNodeCreated => data["vnode_id"] = serde_json::json!(VNODE_ID),
             Event::WorkspaceCreated => data["workspace_id"] = serde_json::json!("12"),
             Event::RoleCreated => data["role_id"] = serde_json::json!("32"),
             Event::LocationCreated => data["location_id"] = serde_json::json!("9"),

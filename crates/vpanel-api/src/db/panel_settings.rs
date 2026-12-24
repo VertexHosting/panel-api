@@ -7,6 +7,7 @@ use sqlx::{Executor, PgPool, Postgres, types::Json};
 #[derive(sqlx::FromRow)]
 pub struct PanelSettings {
     pub id: i64,
+    pub show_branding: bool,
     pub frontend_url: String,
     pub extension_origin: Option<String>,
     pub email_from_address: String,
@@ -22,7 +23,7 @@ pub async fn get_panel_settings<'e>(
     executor: impl Executor<'e, Database = Postgres>,
 ) -> Result<PanelSettings, sqlx::Error> {
     sqlx::query_as(
-        "SELECT id, frontend_url, extension_origin, email_from_address, email_from_name,
+        "SELECT id, show_branding, frontend_url, extension_origin, email_from_address, email_from_name,
                 mail_provider, resend_api_key_encrypted, smtp_config,
                 smtp_password_encrypted, revision FROM panel_settings",
     )
@@ -69,8 +70,8 @@ pub async fn seed_panel_settings(
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO panel_settings (id, frontend_url, email_from_address, email_from_name,
-             resend_api_key_encrypted, mail_provider, smtp_config, smtp_password_encrypted)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+             resend_api_key_encrypted, mail_provider, smtp_config, smtp_password_encrypted, show_branding)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(settings.id)
     .bind(&settings.frontend_url)
@@ -80,6 +81,7 @@ pub async fn seed_panel_settings(
     .bind(settings.mail_provider)
     .bind(&settings.smtp_config)
     .bind(&settings.smtp_password_encrypted)
+    .bind(settings.show_branding)
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -93,7 +95,7 @@ pub async fn update_panel_settings(
         "UPDATE panel_settings SET frontend_url = $2, email_from_address = $3,
              email_from_name = $4, resend_api_key_encrypted = $5,
              mail_provider = $7, smtp_config = $8, smtp_password_encrypted = $9,
-             extension_origin = $10, revision = revision + 1, updated_at = now()
+             extension_origin = $10, show_branding = $11, revision = revision + 1, updated_at = now()
          WHERE id = $1 AND revision = $6 RETURNING revision",
     )
     .bind(settings.id)
@@ -106,6 +108,7 @@ pub async fn update_panel_settings(
     .bind(&settings.smtp_config)
     .bind(&settings.smtp_password_encrypted)
     .bind(&settings.extension_origin)
+    .bind(settings.show_branding)
     .fetch_optional(&mut **tx)
     .await
 }

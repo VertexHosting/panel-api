@@ -1,19 +1,22 @@
 # Building a vPanel theme
 
 Open **Administration → Panel config → Themes → Open theme editor**.
-Fill in **Package**, pick colors, add assets and edit **theme.css**.
+Choose a layout, palette and branding, then open **Review**. Switch to
+**Advanced mode** to edit the manifest, assets and **theme.css** directly.
 **Validate** builds the file and checks it with the same parser used for
 imports. Choose **Preview** to try it in the editor, **Download** for a
 standalone `.vpt` or **Save to library** to make it available to presets.
 
 Use **Open file** to edit a local package. The pencil next to a library
 theme opens a stored package. **Save as copy** gives the result a new ID.
-Only unused themes can be replaced. If a preset uses the original,
-save a copy and switch the preset after reviewing it.
+Only themes with no preset references and **Show in Preferences** off can be
+replaced. Save a copy to edit a published theme.
 
-A theme runs on the whole panel, including sign-in. Review its CSS before you
-preview or publish it. A stylesheet can hide controls or make them misleading.
-Never bundle secrets. Visitors can download the active stylesheet and assets.
+The active preset styles sign-in and registration. Signed-in users can choose
+their own appearance in **Preferences**. Review CSS before you preview or
+publish it. A stylesheet can hide controls or make them misleading. Never
+bundle secrets. The active preset and themes offered in Preferences have
+public stylesheets and assets.
 
 ## Build a package manually
 
@@ -151,15 +154,24 @@ PostgreSQL in one transaction. Export returns the original bytes. See
 | `POST /editor/open` | Open a local multipart `theme` for editing |
 | `POST /editor/build` | Build and validate a downloadable archive. Each multipart field name is a package path |
 | `POST /editor/preview` | Resolve CSS references from a multipart `theme` without storing anything |
-| `GET /{id}/editor` | Open a stored package with its SHA-256 and preset usage |
+| `GET /{id}/editor` | Open a stored package with its SHA-256 and publication or preset usage |
+| `PUT /{id}/availability` | Set `user_selectable` with the numeric `revision` from the library. Reload on 409 |
 | `PUT /{id}?expected_sha256=…` | Replace an unused theme with a multipart `theme`. A changed or referenced file returns 409 |
 | `GET /{id}/thumbnail` | Fetch the optional thumbnail |
 | `GET /{id}/preview` | Get a JSON array of CSS strings and `{"asset":"assets/…"}` references |
 | `GET /{id}/preview/assets/{path}` | Fetch a private preview asset |
 | `GET /{id}/download` | Export a package |
-| `DELETE /{id}` | Remove an unused package |
-| `GET /{id}/theme.css` | Public stylesheet of the active preset |
-| `GET /{id}/assets/{path}` | Public asset of the active preset |
+| `DELETE /{id}` | Remove a package with no preset references and clear its personal selections |
+| `GET /{id}/theme.css` | Public stylesheet for an active or user-selectable theme |
+| `GET /{id}/assets/{path}` | Public asset for an active or user-selectable theme |
+
+Signed-in users can list approved packages with `GET /v1/me/themes` and
+load their thumbnails with `GET /v1/me/themes/{id}/thumbnail`. Send one
+choice to `PUT /v1/me/appearance` using `{"appearance":"cloud"}` for a built-in
+layout, `{"theme_id":"123"}` for an approved package or `{"appearance":null}`
+to follow the panel. The response and `GET /v1/me` include the saved
+`appearance` and `theme_id`. The API derives the layout of a custom theme
+from its manifest and clears both fields when the theme is hidden or deleted.
 
 Set `theme_id` to a string ID when creating or updating a preset. The API
 takes the appearance from the theme manifest. Send `null` to detach a theme,

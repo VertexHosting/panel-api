@@ -1,4 +1,4 @@
-use crate::db::Transaction;
+use crate::db::{Transaction, panel_config::Appearance};
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
@@ -17,6 +17,8 @@ pub struct User {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub use_gravatar: bool,
+    pub appearance: Option<Appearance>,
+    pub theme_id: Option<i64>,
     #[sqlx(skip)]
     pub profile_picture_url: Option<String>,
 }
@@ -124,6 +126,34 @@ pub async fn update_profile(
     .bind(use_gravatar)
     .fetch_one(&mut **transaction)
     .await
+}
+
+pub async fn update_appearance(
+    transaction: &mut Transaction<'_>,
+    user_id: i64,
+    appearance: Option<Appearance>,
+    theme_id: Option<i64>,
+) -> Result<Option<User>, sqlx::Error> {
+    sqlx::query_as(
+        "UPDATE users SET appearance = $2, theme_id = $3, updated_at = NOW()
+         WHERE id = $1 AND deleted_at IS NULL AND acc_disabled_at IS NULL RETURNING *",
+    )
+    .bind(user_id)
+    .bind(appearance)
+    .bind(theme_id)
+    .fetch_optional(&mut **transaction)
+    .await
+}
+
+pub async fn clear_theme_preferences(
+    transaction: &mut Transaction<'_>,
+    theme_id: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE users SET theme_id = NULL, appearance = NULL, updated_at = NOW() WHERE theme_id = $1")
+        .bind(theme_id)
+        .execute(&mut **transaction)
+        .await?;
+    Ok(())
 }
 
 pub async fn set_password(

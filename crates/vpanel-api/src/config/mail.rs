@@ -27,6 +27,7 @@ pub enum Delivery {
 
 pub struct MailConfig {
     pub delivery: Delivery,
+    pub show_branding: bool,
     pub sender_address: String,
     pub sender_name: String,
     pub frontend_url: Url,
@@ -58,6 +59,7 @@ impl MailConfig {
 
         Ok(Self {
             delivery,
+            show_branding: true,
             sender_address,
             sender_name,
             frontend_url,

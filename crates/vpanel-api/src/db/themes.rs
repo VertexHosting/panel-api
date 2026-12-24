@@ -5,13 +5,22 @@ use vertex_theme::Theme;
 
 #[derive(sqlx::FromRow, Serialize)]
 pub struct ThemeSummary {
+    #[sqlx(flatten)]
+    #[serde(flatten)]
+    pub theme: ThemeChoice,
+    pub user_selectable: bool,
+    pub revision: i32,
+    pub size_bytes: i32,
+}
+
+#[derive(sqlx::FromRow, Serialize)]
+pub struct ThemeChoice {
     pub id: String,
     pub name: String,
     pub author: String,
     pub version: String,
     pub appearance: Appearance,
     pub thumbnail: bool,
-    pub size_bytes: i32,
 }
 
 #[derive(sqlx::FromRow)]
@@ -28,10 +37,61 @@ pub struct ThemeAsset {
 
 pub async fn list_themes(pool: &PgPool) -> Result<Vec<ThemeSummary>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT t.id::text, name, author, version, appearance, octet_length(package) AS size_bytes,
+        "SELECT t.id::text, name, author, version, appearance, user_selectable, revision,
+            octet_length(package) AS size_bytes,
             EXISTS (SELECT FROM theme_assets WHERE theme_id = t.id AND path = 'preview.png') AS thumbnail
          FROM themes t ORDER BY t.id DESC",
     ).fetch_all(pool).await
+}
+
+pub async fn list_selectable_themes(pool: &PgPool) -> Result<Vec<ThemeChoice>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT t.id::text, name, author, version, appearance,
+            EXISTS (SELECT FROM theme_assets WHERE theme_id = t.id AND path = 'preview.png') AS thumbnail
+         FROM themes t WHERE user_selectable ORDER BY lower(name), t.id DESC",
+    ).fetch_all(pool).await
+}
+
+pub async fn get_selectable_thumbnail(
+    pool: &PgPool,
+    id: i64,
+) -> Result<Option<ThemeAsset>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT mime, content FROM theme_assets a JOIN themes t ON a.theme_id = t.id
+         WHERE t.id = $1 AND t.user_selectable AND a.path = 'preview.png'",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn set_theme_availability(
+    tx: &mut Transaction<'_>,
+    id: i64,
+    revision: i32,
+    user_selectable: bool,
+) -> Result<bool, sqlx::Error> {
+    let updated = sqlx::query(
+        "UPDATE themes SET user_selectable = $3, revision = revision + 1
+         WHERE id = $1 AND revision = $2",
+    )
+    .bind(id)
+    .bind(revision)
+    .bind(user_selectable)
+    .execute(&mut **tx)
+    .await?;
+    Ok(updated.rows_affected() == 1)
+}
+
+pub async fn lock_selectable_theme(
+    tx: &mut Transaction<'_>,
+    id: i64,
+) -> Result<Option<Appearance>, sqlx::Error> {
+    // Hold the approval through the user update so disabling a theme always clears its last selection.
+    sqlx::query_scalar("SELECT appearance FROM themes WHERE id = $1 AND user_selectable FOR SHARE")
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await
 }
 
 pub async fn insert_theme(
@@ -61,10 +121,13 @@ pub async fn insert_theme(
 }
 
 pub async fn theme_in_use(pool: &PgPool, id: i64) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar("SELECT EXISTS(SELECT FROM vpanel_config WHERE theme_id = $1)")
-        .bind(id)
-        .fetch_one(pool)
-        .await
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM vpanel_config WHERE theme_id = $1)
+        OR EXISTS(SELECT FROM themes WHERE id = $1 AND user_selectable)",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
 }
 
 pub async fn replace_theme(
@@ -90,8 +153,9 @@ pub async fn replace_theme(
     let manifest = &theme.manifest;
     let result = sqlx::query(
         "UPDATE themes SET name = $2, author = $3, version = $4, appearance = $5,
-            filename = $6, package = $7, stylesheet = $8
-         WHERE id = $1 AND NOT EXISTS(SELECT FROM vpanel_config WHERE theme_id = $1)",
+            filename = $6, package = $7, stylesheet = $8, revision = revision + 1
+         WHERE id = $1 AND NOT user_selectable
+            AND NOT EXISTS(SELECT FROM vpanel_config WHERE theme_id = $1)",
     )
     .bind(id)
     .bind(&manifest.name)
@@ -121,11 +185,11 @@ pub async fn get_theme_file(pool: &PgPool, id: i64) -> Result<Option<ThemeFile>,
         .await
 }
 
-// Public theme URLs stop working as soon as the preset is unpublished.
+// Only a live preset or an explicit publication to Preferences makes files public.
 pub async fn get_theme_stylesheet(pool: &PgPool, id: i64) -> Result<Option<String>, sqlx::Error> {
     sqlx::query_scalar(
-        "SELECT stylesheet FROM themes t JOIN vpanel_config p ON t.id = p.theme_id
-         WHERE t.id = $1 AND p.active",
+        "SELECT stylesheet FROM themes t WHERE t.id = $1 AND
+            (t.user_selectable OR EXISTS(SELECT FROM vpanel_config WHERE theme_id = t.id AND active))",
     )
     .bind(id)
     .fetch_optional(pool)
@@ -138,8 +202,9 @@ pub async fn get_theme_asset(
     path: &str,
 ) -> Result<Option<ThemeAsset>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT mime, content FROM theme_assets a JOIN vpanel_config p ON a.theme_id = p.theme_id
-         WHERE a.theme_id = $1 AND a.path = $2 AND p.active",
+        "SELECT mime, content FROM theme_assets a JOIN themes t ON t.id = a.theme_id
+         WHERE a.theme_id = $1 AND a.path = $2 AND
+            (t.user_selectable OR EXISTS(SELECT FROM vpanel_config WHERE theme_id = t.id AND active))",
     )
     .bind(id)
     .bind(path)

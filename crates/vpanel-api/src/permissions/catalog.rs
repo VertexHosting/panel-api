@@ -147,9 +147,9 @@ catalog! {
     ThemesView = 168 => ("themes.view", "Browse themes and preview unpublished CSS and assets", false, true),
     ThemesImport = 169 => ("themes.import", "Import trusted theme packages", false, true),
     ThemesExport = 170 => ("themes.export", "Download original theme packages", false, true),
-    ThemesApply = 171 => ("themes.apply", "Assign and publish custom themes through panel presets", false, true),
+    ThemesApply = 171 => ("themes.apply", "Assign themes to presets and publish them in Preferences", false, true),
     ThemesDelete = 172 => ("themes.delete", "Delete themes that no preset uses", false, true),
-    ThemesUpdate = 173 => ("themes.update", "Replace themes that no preset uses", false, true),
+    ThemesUpdate = 173 => ("themes.update", "Replace unpublished themes that no preset uses", false, true),
     PanelConfigSmtp = 174 => ("panel_config.smtp", "Configure, check or remove the SMTP server used for account emails", false, true),
     PanelConfigMailProvider = 175 => ("panel_config.mail_provider", "Switch email providers or turn off account email delivery", false, true),
 

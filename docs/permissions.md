@@ -334,8 +334,8 @@ owned workspaces before deleting the account.
 
 ## Panel config
 
-`GET /v1/panel-config` publicly returns `panel_name`, `appearance`, `theme_id` and
-`registration_enabled`. The API initializes a Default preset named vPanel with
+`GET /v1/panel-config` publicly returns `panel_name`, `appearance`, `theme_id`,
+`registration_enabled` and `show_branding`. The API initializes a Default preset named vPanel with
 public registration enabled on first startup. Closing registration blocks
 `POST /v1/auth/register`. Admin creation, setup, verification and recovery stay
 available.
@@ -356,7 +356,7 @@ requires `panel_config.delete` (156) and an inactive preset.
 ### Email and frontend
 
 `GET /v1/panel-config/settings` requires `admin.access` and `panel_config.view`.
-It returns `frontend_url`, `email_from_name`, `email_from_address`, `mail_provider`,
+It returns `show_branding`, `frontend_url`, `email_from_name`, `email_from_address`, `mail_provider`,
 `smtp` (or null), `resend_configured`, `smtp_password_configured` and a decimal
 string `revision`. Both credentials are write-only.
 
@@ -365,6 +365,7 @@ field in the request requires its own permission in addition to the two above.
 
 | Fields | Additional permission | Bit |
 | --- | --- | --- |
+| `show_branding` (defaults to true across all presets) | `panel_config.update` and `panel_config.activate` | 154 and 155 |
 | `email_from_address`, `email_from_name` | `panel_config.email` | 157 |
 | `resend_api_key` | `panel_config.resend_key` | 158 |
 | `frontend_url` | `panel_config.frontend_url` | 159 |
@@ -413,7 +414,14 @@ use `themes.import`. Opening a library theme for editing also requires
 
 Preset permissions still apply. Activating a different preset requires
 `themes.apply` and `themes.view` if either preset uses a custom theme.
-Only the active theme's CSS and bundled assets are public.
+**Show in Preferences** requires `themes.apply` and `panel_config.activate`
+in addition to library access. It publishes the theme's CSS and bundled
+assets, as does using it in the active preset. Hiding a theme clears its
+personal selections without detaching it from presets.
+
+Signed-in users with `profile.view` can choose built-in layouts and published
+themes for their own account. This gives no access to the admin library,
+drafts or package downloads.
 
 ## Code layout
 

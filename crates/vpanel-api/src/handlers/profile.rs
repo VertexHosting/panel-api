@@ -1,11 +1,12 @@
 use crate::{
+    db::panel_config::Appearance,
     extractors::{
         json::Json,
         permissions::{Member, Require},
     },
     permissions::Permission,
     response::{ApiError, ApiResponse},
-    services::profile::{UpdateProfileInput, User},
+    services::profile::{AppearancePreference, UpdateProfileInput, User},
     state::AppState,
 };
 use axum::extract::State;
@@ -25,6 +26,8 @@ pub struct ProfileResponse {
     updated_at: DateTime<Utc>,
     use_gravatar: bool,
     profile_picture_url: Option<String>,
+    appearance: Option<Appearance>,
+    theme_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -69,6 +72,8 @@ impl From<User> for ProfileResponse {
             updated_at: user.updated_at,
             use_gravatar: user.use_gravatar,
             profile_picture_url: user.profile_picture_url,
+            appearance: user.appearance,
+            theme_id: user.theme_id.map(|id| id.to_string()),
         }
     }
 }
@@ -123,6 +128,30 @@ pub async fn update_profile(
         )
         .await?;
 
+    Ok(ApiResponse::ok(user.into()))
+}
+
+pub async fn update_appearance(
+    State(state): State<AppState>,
+    access: Require<{ Permission::ProfileView as u16 }>,
+    Json(preference): Json<AppearancePreference>,
+) -> Result<ApiResponse<ProfileResponse>, ApiError> {
+    let principal = &access.actor.principal;
+    state
+        .services
+        .rate_limits
+        .check(
+            "profile-appearance",
+            &principal.session()?.user_id.to_string(),
+            60,
+            60,
+        )
+        .await?;
+    let user = state
+        .services
+        .profile
+        .update_appearance(principal, preference)
+        .await?;
     Ok(ApiResponse::ok(user.into()))
 }
 

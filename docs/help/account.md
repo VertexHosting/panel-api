@@ -2,6 +2,10 @@
 
 Use the account menu in the upper right to change your details or sign out a device.
 
+## Choose a theme
+
+Open [Preferences](/preferences) and select a layout or theme under **Appearance**. Your choice follows your account across devices. Select **Panel default** to follow the administrator’s choice again. If a custom theme makes the controls hard to see, open [Preferences in safe mode](/preferences?safe-theme=1), select a built-in layout and choose **Exit safe mode**.
+
 ## Review a sign-in
 
 When you sign in from a new IP address, check your email. If you started the sign-in, open the latest link, review the address and choose **Approve IP address**. Then sign in again on the original device. You can open the link on your phone.

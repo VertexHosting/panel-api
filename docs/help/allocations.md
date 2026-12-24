@@ -25,6 +25,10 @@ The alias changes the displayed host for forwards using that listen IP. The port
 
 Select the pool name to inspect it. **Reserved** ports were set aside. **Unavailable** ports may already be in use elsewhere on the host. Stopping an instance keeps its assignments.
 
+Choose **Edit** to add ports, remove unused ports or change reservations. For example, if `9002` is assigned, you can expand `9000-9005` to `9000-9010` or narrow it to `9002-9005`. Keep `9002` in the range and out of reservations.
+
+Release all assignments before changing the bridge, listen address or protocol, or deleting the pool.
+
 Use **… → Rename** for a display label. Traffic and the original identifier used by applications stay unchanged.
 
 > **Release** disconnects clients and removes the entire named forward. If it covers a range, releasing one row removes every port in that range.

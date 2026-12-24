@@ -1,10 +1,24 @@
 # Manage panel settings and appearance
 
-A preset stores the layout, the panel name and whether new users can register. One preset is active for everyone, including visitors on the sign-in page.
+A preset stores the default layout, the panel name and whether new users can register. Sign-in and registration always use the active preset.
+
+## Choose your own appearance
+
+Open [Preferences](/preferences) and select **Desktop**, **Cloud**, **Studio** or a theme your administrator made available. Your selection saves automatically to your account. Choose **Panel default** to follow changes to the active preset again.
+
+If a theme makes the panel hard to use, open `/preferences?safe-theme=1`, select **Panel default** or a built-in layout, then choose **Exit safe mode**.
+
+## Show or hide vPanel branding
+
+Open [Panel config](/admin/config) → **Email and frontend** and toggle **Show vPanel branding**. It's on by default and saves immediately across all presets.
+
+The switch controls the credits below sign-in and registration, **About vPanel** in the account menu and the Vertex logo and credit in account emails. It also controls the version link in the Desktop sidebar or the Cloud and Studio footer. Your panel name and theme stay the same.
 
 ## Change email delivery or the frontend URL
 
 Open [Panel config](/admin/config) and find **Email and frontend**. These settings apply to every preset. Each button requires a separate permission.
+
+SMTP and Resend both send HTML and plain-text versions of each account email. When branding is on, the message includes the logo so the email app can display it without downloading a remote image.
 
 - **Edit sender** changes the address and optional name people see on account emails. Both providers use the same sender.
 - **Add key** or **Replace key** saves a Resend API key. Check that it can send from your chosen domain.
@@ -35,17 +49,17 @@ Open [Panel config](/admin/config) and choose an appearance.
 - **Cloud** uses a centered navigation bar and individual tiles for instances, workspaces and admin tools.
 - **Studio** gives headings more space and uses simple rows on a black background.
 
-Browse other pages to try the layout. The preview stays in this tab. Choose **Exit preview** in the header or reload to return to the published layout.
+Browse other pages to try the layout. The preview stays in this tab. Choose **Exit preview** in the header or reload to return to your own appearance.
 
 To publish the preview, return to **Panel config**, choose **Use in active preset**, review the settings and choose **Save and apply**. You need permission to edit and activate presets.
 
 ## Make a theme
 
 1. Choose [Open theme editor](/admin/config/editor) in **Panel config → Themes**. Start with a new package or choose **Open file** for a local `.vpt`. The pencil next to a saved theme opens it in the same editor.
-2. Set the name, filename, version, author and base layout under **Package**. Use **Colors** to pick overrides. You can edit the full stylesheet under **theme.css**.
-3. Add images or fonts in **Assets**. Copy a file’s CSS URL and paste it into a declaration, for example `background-image: url("assets/paper.png")`. A separate PNG thumbnail appears in the library.
-4. Choose **Validate** to check the package, then **Preview** to try it in the editor. Press Escape to return. **Download** gives you the finished file without saving anything to the library.
-5. **Save to library** adds the theme without changing the live panel. When editing a stored theme, **Save as copy** keeps the original. If no preset uses the original and you have permission to replace it, the arrow next to Save offers **Replace original**. Type the original filename to confirm.
+2. Pick a layout and palette under **Colors**. Select an element in the sample to edit its style. Use **Branding** for your logo or background.
+3. Choose **Review** to set the author, version, filename and optional thumbnail. Switch to **Advanced mode** for the full stylesheet, manifest and assets.
+4. Choose **Validate** to check the package, then **Preview** to try it with custom CSS. Press Escape to return. **Download** gives you the finished file without saving anything to the library.
+5. **Save to library** adds the theme without publishing it. Use **Save as copy** to keep the original. You can replace an existing theme only when no preset uses it and **Show in Preferences** is off.
 
 ## Import a theme
 
@@ -53,7 +67,9 @@ A theme is a `.vpt` package with a stylesheet and optional images or fonts. It e
 
 1. In [Panel config](/admin/config), find **Themes**. Download **Aurora** or **Ichigo** under **Examples** to try a sample. Choose **Import theme** and select the sample or your own file up to 10 MB.
 2. Choose **Preview**. You can visit other pages in this tab. Press Escape or reload to leave the preview.
-3. Choose **Use theme**, check the active preset and select **Save and apply**. To keep it for later, choose the theme in an inactive preset instead.
+3. Turn on **Show in Preferences** to offer the theme as a personal choice. To set the panel default instead, choose **Use theme**, check the active preset and select **Save and apply**.
+
+Both options make the CSS and bundled assets public. Hiding or deleting a personal choice returns everyone who chose it to **Panel default**. Hiding it leaves any preset using it unchanged.
 
 To remove a theme, edit each preset listed under **Used by** and choose **Built-in appearance** or another theme. Once no preset uses it, you can delete it. Export a copy first if you want to keep the original file.
 

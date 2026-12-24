@@ -125,7 +125,7 @@ impl AuthService {
                 .await?;
             transaction.commit().await?;
 
-            if !self.queue_verification_email(delivery).await {
+            if !self.queue_verification_email(delivery) {
                 return Err(AuthError::MailUnavailable);
             }
             return Err(AuthError::UnrecognizedIp);
@@ -237,7 +237,7 @@ impl AuthService {
         transaction.commit().await?;
 
         // Tokens remain valid if delivery fails; the user can request a resend.
-        self.queue_verification_email(delivery).await;
+        self.queue_verification_email(delivery);
 
         Ok(())
     }

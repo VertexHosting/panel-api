@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <meta name="supported-color-schemes" content="dark">
+    <meta name="x-apple-disable-message-reformatting">
+    <title>{subject}</title>
+    <style>
+        @media only screen and (max-width: 520px) {{
+            .hero {{ padding: 38px 22px 32px !important; }}
+            .title {{ font-size: 34px !important; line-height: 38px !important; }}
+            .body {{ font-size: 17px !important; line-height: 25px !important; }}
+        }}
+    </style>
+</head>
+<body style="margin:0;padding:0;background:#000000;color:#f5f5f7;-webkit-text-size-adjust:100%;">
+    <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">This link expires in {lifetime}. {notice}</div>
+    <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="#000000">
+        <tr>
+            <td align="center" style="font-family:-apple-system,BlinkMacSystemFont,'Helvetica Neue',Arial,sans-serif;">
+                <!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+                <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="max-width:600px;table-layout:fixed;">
+                    <tr>
+                        <td align="center" class="hero" style="padding:56px 30px 42px;overflow-wrap:anywhere;word-break:break-word;">
+                            {mark}
+                            <p style="margin:0 0 30px;color:#f5f5f7;font-size:18px;line-height:24px;font-weight:600;letter-spacing:-0.5px;">{panel}</p>
+                            <h1 class="title" style="margin:0 0 18px;font-size:46px;line-height:50px;font-weight:600;letter-spacing:-0.045em;color:#f5f5f7;text-wrap:balance;">{heading}</h1>
+                            <p class="body" style="max-width:440px;margin:0 auto 30px;font-size:19px;line-height:28px;letter-spacing:-0.015em;color:#b6b6bc;text-wrap:balance;">{body}</p>
+                            <table role="presentation" border="0" cellpadding="0" cellspacing="0" align="center" style="margin:0 auto;">
+                                <tr>
+                                    <td bgcolor="#1666dd" align="center" style="border-radius:100px;mso-padding-alt:14px 26px;">
+                                        <a href="{link}" style="display:inline-block;padding:14px 26px;color:#ffffff;font-size:16px;line-height:20px;font-weight:500;letter-spacing:-0.01em;text-decoration:none;border-radius:100px;">{button}</a>
+                                    </td>
+                                </tr>
+                            </table>
+                            <p style="margin:16px 0 0;color:#a1a1a6;font-size:14px;line-height:20px;">This link expires in {lifetime}.</p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td align="center" style="padding:0 24px 36px;">
+                            <p style="margin:0 auto;max-width:440px;border-top:1px solid #29292b;padding:24px 0 16px;color:#a1a1a6;font-size:14px;line-height:21px;text-wrap:balance;">{notice}</p>
+                            <span style="font-size:12px;line-height:18px;color:#8e8e93;">{credit}</span>
+                        </td>
+                    </tr>
+                </table>
+                <!--[if mso]></td></tr></table><![endif]-->
+            </td>
+        </tr>
+    </table>
+</body>
+</html>

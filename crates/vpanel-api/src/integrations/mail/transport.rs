@@ -1,8 +1,9 @@
-use super::{Email, MailError, smtp};
+use super::{Email, MailError, smtp, template::LOGO_ID};
 use crate::{
     config::mail::{Delivery, MailConfig, RESEND_ENDPOINT},
     services::{encryption::EncryptionService, panel_settings},
 };
+use base64::{Engine, engine::general_purpose::STANDARD};
 use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -16,6 +17,16 @@ struct ResendRequest<'a> {
     to: [&'a str; 1],
     subject: &'a str,
     text: &'a str,
+    html: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attachments: Option<[ResendImage; 1]>,
+}
+
+#[derive(Serialize)]
+struct ResendImage {
+    filename: &'static str,
+    content_id: &'static str,
+    content: String,
 }
 
 #[derive(Deserialize)]
@@ -49,12 +60,12 @@ impl Transport {
             tracing::error!("Could not load encrypted mail settings");
             return;
         };
-        let Ok(mut link) = config.frontend_url.join(email.path) else {
+        let Ok(mut link) = config.frontend_url.join(email.action.path) else {
             tracing::error!("Could not build frontend link");
             return;
         };
         link.set_fragment(Some(&format!("token={}", email.token.as_str())));
-        let body = format!("{}\n\n{link}", email.body);
+        let body = email.render(link.as_str(), config.show_branding);
         let api_key = match config.delivery {
             Delivery::Disabled => return,
             Delivery::Resend(key) => key,
@@ -85,8 +96,16 @@ impl Transport {
         let request = ResendRequest {
             from: &sender,
             to: [&email.recipient],
-            subject: &email.subject,
-            text: &body,
+            subject: &email.action.subject,
+            text: &body.text,
+            html: &body.html,
+            attachments: body.logo.map(|bytes| {
+                [ResendImage {
+                    filename: "vertex.png",
+                    content_id: LOGO_ID,
+                    content: STANDARD.encode(bytes),
+                }]
+            }),
         };
 
         for attempt in 1..=MAX_ATTEMPTS {
