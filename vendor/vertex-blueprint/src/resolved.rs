@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::{Error, invalid};
 
@@ -16,6 +17,8 @@ pub struct Instructions {
     pub blueprint: BlueprintReference,
     pub installation: Option<ResolvedInstallation>,
     pub application: Option<ResolvedApplication>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub applications: Vec<ResolvedApplication>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -49,6 +52,10 @@ pub struct InstallAsset {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ResolvedApplication {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub depends_on: Vec<String>,
     pub name: String,
     pub command: String,
     #[serde(default)]
@@ -137,7 +144,105 @@ pub(crate) fn env_key(key: &str) -> bool {
         && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
+pub const MAX_APPLICATIONS: usize = 32;
+pub const MAIN_APPLICATION: &str = "main";
+
+pub fn valid_application_key(key: &str) -> bool {
+    (1..=48).contains(&key.len())
+        && key.as_bytes()[0].is_ascii_lowercase()
+        && key
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'-' | b'_'))
+}
+
+/// Both the panel and vNode can bind menus before a guest starts. Keep the
+/// original application ID for legacy packages and upgrades to a named main app.
+pub fn application_id(instance_id: &str, key: &str) -> String {
+    if key == MAIN_APPLICATION {
+        return instance_id.to_owned();
+    }
+    let digest = Sha256::digest(format!("vertex.blueprint.app\0{instance_id}\0{key}"));
+    hex::encode(&digest[..16])
+}
+
+impl ResolvedApplication {
+    pub fn id(&self, instance_id: &str) -> String {
+        application_id(instance_id, self.key.as_deref().unwrap_or(MAIN_APPLICATION))
+    }
+
+    // Validate the same graph for a package and a direct vNode request.
+    pub(crate) fn ordered<'a>(
+        legacy: Option<&'a Self>,
+        apps: &'a [Self],
+    ) -> Result<Vec<&'a Self>, Error> {
+        if let Some(app) = legacy {
+            if !apps.is_empty() || app.key.is_some() || !app.depends_on.is_empty() {
+                return Err(invalid(
+                    "Use either [application] alone or keyed [[applications]] entries",
+                ));
+            }
+            return Ok(vec![app]);
+        }
+
+        if apps.len() > MAX_APPLICATIONS {
+            return Err(invalid("A blueprint supports up to 32 applications"));
+        }
+        let mut by_key = BTreeMap::new();
+        for app in apps {
+            let key = app.key.as_deref().unwrap_or_default();
+            if !valid_application_key(key) || by_key.insert(key, app).is_some() {
+                return Err(invalid(format!(
+                    "Missing, invalid or duplicate application key {key:?}"
+                )));
+            }
+        }
+        for (&key, app) in &by_key {
+            let mut seen = BTreeSet::new();
+            for dependency in &app.depends_on {
+                let Some(required) = by_key.get(dependency.as_str()) else {
+                    return Err(invalid(format!(
+                        "{key} depends on unknown application {dependency}"
+                    )));
+                };
+                if !seen.insert(dependency) || dependency == key {
+                    return Err(invalid(format!(
+                        "Invalid or duplicate dependency {dependency} for {key}"
+                    )));
+                }
+                if !app.start_automatically || !required.start_automatically {
+                    return Err(invalid(format!(
+                        "Enable automatic startup for both {key} and {dependency}"
+                    )));
+                }
+            }
+        }
+
+        let mut ordered = Vec::new();
+        let mut ready = BTreeSet::new();
+        while ordered.len() < apps.len() {
+            let before = ordered.len();
+            for app in apps {
+                let key = app.key.as_deref().unwrap_or_default();
+                if ready.contains(key) || !app.depends_on.iter().all(|d| ready.contains(d.as_str()))
+                {
+                    continue;
+                }
+                ready.insert(key);
+                ordered.push(app);
+            }
+            if before == ordered.len() {
+                return Err(invalid("Circular application startup dependency"));
+            }
+        }
+        Ok(ordered)
+    }
+}
+
 impl Instructions {
+    pub fn ordered_applications(&self) -> Result<Vec<&ResolvedApplication>, Error> {
+        ResolvedApplication::ordered(self.application.as_ref(), &self.applications)
+    }
+
     pub fn validate(&self) -> Result<(), Error> {
         if !valid_identifier(&self.blueprint.identifier)
             || self.blueprint.version.is_empty()
@@ -146,13 +251,14 @@ impl Instructions {
         {
             return Err(invalid("Invalid blueprint identifier or version"));
         }
-        if self.installation.is_none() && self.application.is_none() {
+        if self.installation.is_none() && self.application.is_none() && self.applications.is_empty()
+        {
             return Err(invalid("Provide an installation or managed application"));
         }
         if let Some(installation) = &self.installation {
             installation.decode_assets()?;
         }
-        if let Some(application) = &self.application {
+        for application in self.ordered_applications()? {
             validate_identity(application.user.as_deref(), application.group.as_deref())?;
             if application.name.trim().is_empty()
                 || application.name.len() > 100

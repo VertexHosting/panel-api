@@ -20,7 +20,7 @@ impl BlueprintService {
             .map_err(Self::invalid_blueprint)?;
         DefaultMenus::validate_options(&package)?;
         let manifest = package.manifest();
-        if manifest.installation.is_none() && manifest.application.is_none() {
+        if manifest.installation.is_none() && manifest.managed_applications().next().is_none() {
             return Err(ApiError::BadRequest(
                 "This blueprint has no installer or application",
             ));
@@ -41,8 +41,19 @@ impl BlueprintService {
             menus.push(json!({
                 "name": menu.name,
                 "scope": menu.scope,
+                "application": menu.application,
                 "items": menu.items.len(),
                 "has_scripts": has_scripts,
+            }));
+        }
+
+        let mut applications = Vec::new();
+        for app in manifest.managed_applications() {
+            applications.push(json!({
+                "key": app.key.as_deref().unwrap_or(vertex_blueprint::MAIN_APPLICATION),
+                "name": app.name,
+                "start_automatically": app.start_automatically,
+                "depends_on": app.depends_on,
             }));
         }
 
@@ -71,6 +82,7 @@ impl BlueprintService {
             "network": manifest.network,
             "variables": variables,
             "menus": menus,
+            "applications": applications,
             "application": manifest.application.as_ref().map(|app| &app.name),
             "installer": manifest.installation.as_ref().map(|install| &install.script),
         }))

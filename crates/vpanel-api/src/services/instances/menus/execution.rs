@@ -228,6 +228,18 @@ impl InstanceService {
     }
 }
 
+pub(super) async fn application_ids(
+    node: &Connection,
+    remote: &str,
+) -> Result<Vec<String>, ServiceError> {
+    let mut ids = Vec::new();
+    for app in applications(node, remote).await? {
+        check_directory(&app.config.working_directory)?;
+        ids.push(app.id);
+    }
+    Ok(ids)
+}
+
 pub(super) async fn application_directory(
     node: &Connection,
     remote: &str,
@@ -240,11 +252,15 @@ pub(super) async fn application_directory(
         .ok_or(ServiceError::NotFound(
             "Application not found on this instance",
         ))?;
-    let directory = app.config.working_directory;
+    check_directory(&app.config.working_directory)?;
+    Ok(app.config.working_directory)
+}
+
+fn check_directory(directory: &str) -> Result<(), ServiceError> {
     if !directory.starts_with('/') || directory.contains('\0') {
         return Err(Failure::InvalidResponse.into());
     }
-    Ok(directory)
+    Ok(())
 }
 
 async fn applications(

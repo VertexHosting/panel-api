@@ -15,6 +15,8 @@ pub(crate) struct DefaultMenus(Vec<DefaultMenu>);
 #[derive(Deserialize, Serialize)]
 struct DefaultMenu {
     scope: MenuScope,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    application: Option<String>,
     menu: MenuInput,
     items: Vec<MenuItemInput>,
 }
@@ -45,6 +47,7 @@ impl DefaultMenus {
             }
             menus.push(DefaultMenu {
                 scope: definition.scope,
+                application: definition.application.clone(),
                 menu,
                 items,
             });
@@ -54,6 +57,11 @@ impl DefaultMenus {
 
     pub(super) fn targets(&self) -> super::MenuImportTargets {
         super::MenuImportTargets {
+            application_keys: self
+                .0
+                .iter()
+                .filter_map(|menu| menu.application.clone())
+                .collect(),
             instance: self.0.iter().any(|m| m.scope == MenuScope::Instance),
             application: self.0.iter().any(|m| m.scope == MenuScope::Application),
         }
@@ -92,16 +100,21 @@ impl DefaultMenus {
         let menu_count = self.0.len();
         let mut item_count = 0;
         for definition in self.0 {
-            // vNode reserves the remote instance ID for the blueprint application.
             let application_id = match definition.scope {
                 MenuScope::Instance => None,
-                MenuScope::Application => Some(remote_id),
+                MenuScope::Application => Some(vertex_blueprint::application_id(
+                    remote_id,
+                    definition
+                        .application
+                        .as_deref()
+                        .unwrap_or(vertex_blueprint::MAIN_APPLICATION),
+                )),
             };
             let menu_id = context.next_id()?;
             let menu = db::NewMenu {
                 id: menu_id,
                 instance_id,
-                application_id,
+                application_id: application_id.as_deref(),
                 name: &definition.menu.name,
                 description: definition.menu.description.as_deref(),
                 created_by: actor.user_id(),

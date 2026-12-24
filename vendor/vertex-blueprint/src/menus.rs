@@ -14,6 +14,8 @@ pub enum MenuScope {
 #[serde(deny_unknown_fields)]
 pub struct Menu {
     pub scope: MenuScope,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub application: Option<String>,
     pub name: String,
     pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -84,10 +86,30 @@ fn valid_option(value: &Value) -> bool {
 
 impl Menu {
     pub(crate) fn validate(&self, manifest: &Manifest) -> Result<(), Error> {
-        if self.scope == MenuScope::Application && manifest.application.is_none() {
-            return Err(invalid(
-                "Application menus require an [application] section",
-            ));
+        match (self.scope, self.application.as_deref()) {
+            (MenuScope::Instance, None) => {}
+            (MenuScope::Instance, Some(_)) => {
+                return Err(invalid("Instance menus cannot target an application"));
+            }
+            (MenuScope::Application, None) if manifest.application.is_some() => {}
+            (MenuScope::Application, Some(key)) => {
+                if !manifest
+                    .applications
+                    .iter()
+                    .any(|app| app.key.as_deref() == Some(key))
+                {
+                    return Err(invalid(format!(
+                        "Menu {:?} targets unknown application {key:?}",
+                        self.name
+                    )));
+                }
+            }
+            (MenuScope::Application, None) => {
+                return Err(invalid(format!(
+                    "Menu {:?} requires [application] or an application key from [[applications]]",
+                    self.name
+                )));
+            }
         }
         if !valid_name(&self.name) || !valid_text(self.description.as_deref(), 2048) {
             return Err(invalid("Invalid menu name or description"));

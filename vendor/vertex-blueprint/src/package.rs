@@ -212,16 +212,12 @@ impl Package {
                 })
             })
             .transpose()?;
-        let application = self
-            .manifest
-            .application
-            .as_ref()
-            .map(|app| app.resolve(&values))
-            .transpose()?;
+        let (application, applications) = self.manifest.resolve_applications(&values)?;
         let result = Instructions {
             blueprint: self.manifest.reference(),
             installation,
             application,
+            applications,
         };
         result.validate()?;
         Ok(result)

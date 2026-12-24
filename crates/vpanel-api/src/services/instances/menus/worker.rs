@@ -1,6 +1,6 @@
 use super::{
     Actor, DefaultMenus, InstanceScope, InstanceService, MenuImport, MenuReplacement, ServiceError,
-    is_valid_remote_id,
+    execution, is_valid_remote_id,
 };
 use crate::{
     db::instances::menu_imports::{self, MenuImportJob, PendingMenuImport},
@@ -87,19 +87,24 @@ impl InstanceService {
         if status.attempt == job.attempt {
             match status.state.as_str() {
                 "queued" | "running" => return Ok(()),
-                "succeeded" => match self
-                    .apply_menu_import(job, status.application_id.as_deref())
-                    .await
-                {
-                    Ok(()) => return Ok(()),
-                    Err(ServiceError::Database(e)) => return Err(ServiceError::Database(e)),
-                    Err(ServiceError::Access(access::AccessError::Database(e))) => {
-                        return Err(ServiceError::Database(e));
+                "succeeded" => {
+                    // Query vNode once for all named targets before taking any database locks.
+                    let apps = if job.named_applications {
+                        execution::application_ids(&node, &job.remote_id).await?
+                    } else {
+                        status.application_id.into_iter().collect()
+                    };
+                    match self.apply_menu_import(job, &apps).await {
+                        Ok(()) => return Ok(()),
+                        Err(ServiceError::Database(e)) => return Err(ServiceError::Database(e)),
+                        Err(ServiceError::Access(access::AccessError::Database(e))) => {
+                            return Err(ServiceError::Database(e));
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, instance_id = job.instance_id, "Kept existing menus");
+                        }
                     }
-                    Err(error) => {
-                        tracing::warn!(%error, instance_id = job.instance_id, "Kept existing menus");
-                    }
-                },
+                }
                 _ => {}
             }
         }
@@ -111,7 +116,7 @@ impl InstanceService {
     async fn apply_menu_import(
         &self,
         job: &MenuImportJob,
-        app: Option<&str>,
+        apps: &[String],
     ) -> Result<(), ServiceError> {
         let scope = if job.admin {
             InstanceScope::Admin
@@ -136,7 +141,12 @@ impl InstanceService {
         };
         let menus: DefaultMenus = serde_json::from_value(value)
             .map_err(|_| ServiceError::Validation("Invalid pending menu definitions"))?;
-        if menus.targets().application && app != Some(job.remote_id.as_str()) {
+        if !menus
+            .targets()
+            .application_ids(&job.remote_id)?
+            .iter()
+            .all(|id| apps.contains(id))
+        {
             return Err(ServiceError::Conflict("The blueprint application changed"));
         }
         let import = MenuImport {

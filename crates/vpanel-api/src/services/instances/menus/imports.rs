@@ -3,13 +3,19 @@ use super::{
     InstancesReinstall, ServiceError, Transaction, db, execution, instances, manage_permission,
 };
 use crate::db::instances::menu_imports::{self, MenuImportPreview};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
+use std::collections::BTreeSet;
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MenuImportTargets {
     pub instance: bool,
     pub application: bool,
+    #[serde(
+        default,
+        deserialize_with = "MenuImportTargets::parse_application_keys"
+    )]
+    pub application_keys: BTreeSet<String>,
 }
 
 #[derive(Deserialize)]
@@ -26,8 +32,37 @@ pub(crate) struct MenuImport {
 }
 
 impl MenuImportTargets {
+    pub(super) fn application_ids(&self, remote: &str) -> Result<Vec<String>, ServiceError> {
+        if self.application_keys.is_empty() {
+            // Existing clients request the single reserved application with a boolean.
+            return Ok(if self.application {
+                vec![remote.to_owned()]
+            } else {
+                Vec::new()
+            });
+        }
+        if !self.application || self.application_keys.len() > vertex_blueprint::MAX_APPLICATIONS {
+            return Err(ServiceError::Validation("Invalid menu application targets"));
+        }
+        let mut ids = Vec::new();
+        for key in &self.application_keys {
+            if !vertex_blueprint::valid_application_key(key) {
+                return Err(ServiceError::Validation("Invalid menu application keys"));
+            }
+            ids.push(vertex_blueprint::application_id(remote, key));
+        }
+        Ok(ids)
+    }
+
+    fn parse_application_keys<'de, D: Deserializer<'de>>(
+        input: D,
+    ) -> Result<BTreeSet<String>, D::Error> {
+        let keys = String::deserialize(input)?;
+        Ok(keys.split(',').map(str::to_owned).collect())
+    }
+
     fn authorize(
-        self,
+        &self,
         actor: &Actor,
         scope: InstanceScope,
         row: &Instance,
@@ -60,9 +95,13 @@ impl MenuImport {
         if !db::lock_instance(tx, row.id).await? {
             return Err(ServiceError::NotFound("Instance not found"));
         }
-        let current =
-            menu_imports::preview_menu_import(&mut **tx, row, target.instance, target.application)
-                .await?;
+        let current = menu_imports::preview_menu_import(
+            &mut **tx,
+            row,
+            target.instance,
+            &target.application_ids(&row.remote_id)?,
+        )
+        .await?;
         if self.menus.has_scripts() || current.has_scripts {
             scope.require_instance_permission(actor, row, InstancesExec)?;
         }
@@ -110,7 +149,7 @@ impl InstanceService {
             self.context.pool(),
             &row,
             target.instance,
-            target.application,
+            &target.application_ids(&row.remote_id)?,
         )
         .await?)
     }
@@ -127,12 +166,18 @@ impl InstanceService {
         let row = self.get_instance(actor, scope, id).await?;
         let targets = import.menus.targets();
         targets.authorize(actor, scope, &row)?;
+        let ids = targets.application_ids(&row.remote_id)?;
         if targets.application {
             let node = self
                 .vnodes
                 .connect(&self.vnodes.credentials(row.vnode_id).await?)
                 .await?;
-            execution::application_directory(&node, &row.remote_id, &row.remote_id).await?;
+            let available = execution::application_ids(&node, &row.remote_id).await?;
+            if !ids.iter().all(|id| available.contains(id)) {
+                return Err(ServiceError::NotFound(
+                    "A blueprint application is missing on this instance",
+                ));
+            }
         }
         let (mut tx, current) = self
             .context
@@ -143,7 +188,11 @@ impl InstanceService {
             .await?;
         menu_imports::clear_skipped(&mut tx, id).await?;
         tx.commit().await?;
-        Ok((!targets.instance).then_some(row.remote_id))
+        Ok(if targets.instance {
+            None
+        } else {
+            ids.into_iter().next()
+        })
     }
 
     pub(super) async fn replace_menus(
@@ -164,7 +213,13 @@ impl InstanceService {
         let previous = import.check(tx, actor, scope, &row).await?;
         let target = import.menus.targets();
         if previous.existing > 0 {
-            menu_imports::clear_menu_import(tx, &row, target.instance, target.application).await?;
+            menu_imports::clear_menu_import(
+                tx,
+                &row,
+                target.instance,
+                &target.application_ids(&row.remote_id)?,
+            )
+            .await?;
         }
         import
             .menus

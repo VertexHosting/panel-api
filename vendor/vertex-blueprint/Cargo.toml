@@ -10,8 +10,10 @@ packages = ["dep:toml", "dep:zip"]
 
 [dependencies]
 base64 = "0.22"
+hex = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 thiserror = "2"
 toml = { version = "0.8", optional = true }
 zip = { version = "4.6", default-features = false, optional = true, features = ["deflate-flate2-zlib-rs"] }

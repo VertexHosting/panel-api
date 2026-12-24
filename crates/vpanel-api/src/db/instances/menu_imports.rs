@@ -34,6 +34,7 @@ pub struct MenuImportJob {
     pub vnode_id: i64,
     pub remote_id: String,
     pub expired: bool,
+    pub named_applications: bool,
 }
 
 // Check both menu and item edits without loading script bodies. Include the
@@ -42,7 +43,7 @@ pub async fn preview_menu_import<'e>(
     executor: impl Executor<'e, Database = Postgres>,
     row: &Instance,
     instance: bool,
-    application: bool,
+    application_ids: &[String],
 ) -> Result<MenuImportPreview, sqlx::Error> {
     let (existing, has_scripts, versions): (i64, bool, String) = sqlx::query_as(
         r#"
@@ -52,17 +53,22 @@ pub async fn preview_menu_import<'e>(
         FROM instance_menus m
         LEFT JOIN instance_menu_items i ON i.menu_id = m.id
         WHERE m.instance_id = $1 AND (
-            ($2 AND m.application_id IS NULL) OR ($3 AND m.application_id = $4)
+            ($2 AND m.application_id IS NULL) OR m.application_id = ANY($3::text[])
         )
         "#,
     )
     .bind(row.id)
     .bind(instance)
-    .bind(application)
-    .bind(&row.remote_id)
+    .bind(application_ids)
     .fetch_one(executor)
     .await?;
 
+    // Keep pending confirmations from single-app clients valid across an upgrade.
+    let application = match application_ids {
+        [] => "false".to_owned(),
+        [id] if id == &row.remote_id => "true".to_owned(),
+        ids => ids.join(","),
+    };
     let key = format!(
         "{}:{}:{}:{:?}:{:?}:{instance}:{application}:{versions}",
         row.id, row.vnode_id, row.remote_id, row.owner_id, row.workspace_id
@@ -79,17 +85,16 @@ pub async fn clear_menu_import(
     tx: &mut Transaction<'_>,
     row: &Instance,
     instance: bool,
-    application: bool,
+    application_ids: &[String],
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "DELETE FROM instance_menus WHERE instance_id = $1 AND (
-            ($2 AND application_id IS NULL) OR ($3 AND application_id = $4)
+            ($2 AND application_id IS NULL) OR application_id = ANY($3::text[])
         )",
     )
     .bind(row.id)
     .bind(instance)
-    .bind(application)
-    .bind(&row.remote_id)
+    .bind(application_ids)
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -138,7 +143,8 @@ pub async fn due_menu_imports(pool: &PgPool) -> Result<Vec<MenuImportJob>, sqlx:
         FROM due, instances i
         WHERE m.instance_id = due.instance_id AND i.id = m.instance_id
         RETURNING m.instance_id, m.attempt, m.actor_id, m.session_id, m.panel_api_key_id, m.admin,
-                  i.vnode_id, i.remote_id, m.created_at < NOW() - INTERVAL '24 hours' AS expired
+                  i.vnode_id, i.remote_id, m.created_at < NOW() - INTERVAL '24 hours' AS expired,
+                  jsonb_path_exists(m.menus, '$[*].application') AS named_applications
         "#,
     )
     .fetch_all(pool)

@@ -276,7 +276,7 @@ and installers run as root inside it. Inspecting the file runs no scripts.
 ### Menu defaults
 
 Each `[[menus]]` entry in `Blueprint.toml` defines an instance or application menu.
-Package previews show each menu's name, scope, item count and whether it contains scripts.
+Package previews include an `applications` list with each app's key, name, automatic start flag and dependencies. For a legacy `[application]`, the key is `main` and the original `application` field still contains the display name. Each menu preview includes its name, scope, target key if named, item count and whether it contains scripts.
 See the [example package](https://github.com/VertexHosting/blueprint/tree/main/examples/Menus)
 for both scopes.
 
@@ -294,21 +294,24 @@ existing menus unless you opt in to replacement with a package.
 Use the admin or personal instance path as the base for these requests. You need
 manage permission for every menu scope in the package, plus `instances.exec`
 if the import adds or removes scripts. Only menus in the included scopes are
-replaced. Application menus target the blueprint's managed application. Other
+replaced. Application menus target the named app in `[[applications]]` or the
+reserved main app for a single `[application]`. Other
 applications keep their menus, even if one of them is the primary application.
 
 1. Inspect a file with `POST /menus/import/inspect` (multipart field `blueprint`)
    or read the saved blueprint preview. Review the names and scopes.
 2. Call `GET /menus/import?instance=true&application=false`, setting both flags
-   to match the package. The response includes `revision`, `existing` and
+   to match the package. For named application menus, include the distinct keys
+   used by those menus, for example `?instance=false&application=true&application_keys=main,db`.
+   Omit the keys for a legacy package. The response includes `revision`, `existing` and
    `has_scripts`. Ask for confirmation if `existing` is greater than zero.
 3. Send the package or saved package reference with the multipart field
    `replace_menus` containing `{"revision":"<revision>","confirmed":true}`.
    If the assignment or affected menus have changed, review a fresh preview.
 
 Use `POST /menus/import` to replace menus immediately in one transaction. This
-leaves guest files alone and skips the installer. The blueprint app must already
-exist for application menus. The response includes `application_id` for opening
+leaves guest files alone and skips the installer. All targeted apps must already
+exist for application menus. The response includes one `application_id` for opening
 an application-only import, otherwise it is null.
 
 Use `POST /reinstall` with the same field to wait for a successful install.

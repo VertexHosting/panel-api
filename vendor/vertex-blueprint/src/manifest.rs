@@ -17,6 +17,8 @@ pub struct Manifest {
     pub requirements: Option<Requirements>,
     pub installation: Option<Installation>,
     pub application: Option<Application>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub applications: Vec<Application>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub variables: BTreeMap<String, Variable>,
     pub network: Option<Network>,
@@ -77,6 +79,10 @@ pub struct Installation {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Application {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub depends_on: Vec<String>,
     pub name: String,
     pub executable: String,
     #[serde(default)]
@@ -194,6 +200,29 @@ pub enum Protocol {
 }
 
 impl Manifest {
+    pub(crate) fn resolve_applications(
+        &self,
+        variables: &BTreeMap<String, String>,
+    ) -> Result<(Option<ResolvedApplication>, Vec<ResolvedApplication>), Error> {
+        if self.applications.len() > crate::MAX_APPLICATIONS {
+            return Err(invalid("A blueprint supports up to 32 applications"));
+        }
+        let legacy = self
+            .application
+            .as_ref()
+            .map(|app| app.resolve(variables))
+            .transpose()?;
+        let mut applications = Vec::new();
+        for app in &self.applications {
+            applications.push(app.resolve(variables)?);
+        }
+        Ok((legacy, applications))
+    }
+
+    pub fn managed_applications(&self) -> impl Iterator<Item = &Application> {
+        self.application.iter().chain(&self.applications)
+    }
+
     pub fn parse(text: &str) -> Result<Self, Error> {
         #[derive(Deserialize)]
         struct Header {
@@ -300,6 +329,8 @@ impl Manifest {
             }
             expand_env(&installation.environment, &variables)?;
         }
+        let (legacy, applications) = self.resolve_applications(&variables)?;
+        ResolvedApplication::ordered(legacy.as_ref(), &applications)?;
         for menu in &self.menus {
             menu.validate(self)?;
         }
@@ -317,17 +348,6 @@ impl Manifest {
                     "Icon and README references must be under Resources/",
                 ));
             }
-        }
-        if let Some(application) = &self.application {
-            if !label(&application.name, 100)
-                || application.executable.trim().is_empty()
-                || !absolute(&application.working_directory)
-            {
-                return Err(invalid(
-                    "Invalid application name, executable or working directory",
-                ));
-            }
-            application.resolve(&variables)?;
         }
         if let Some(network) = &self.network {
             let mut ports = BTreeSet::new();
@@ -404,8 +424,19 @@ impl Application {
         &self,
         variables: &BTreeMap<String, String>,
     ) -> Result<ResolvedApplication, Error> {
+        if !label(&self.name, 100)
+            || self.executable.trim().is_empty()
+            || !absolute(&self.working_directory)
+        {
+            return Err(invalid(
+                "Invalid application name, executable or working directory",
+            ));
+        }
+
         crate::validate_identity(self.user.as_deref(), self.group.as_deref())?;
         Ok(ResolvedApplication {
+            key: self.key.clone(),
+            depends_on: self.depends_on.clone(),
             user: self.user.clone(),
             group: self.group.clone(),
             name: self.name.clone(),

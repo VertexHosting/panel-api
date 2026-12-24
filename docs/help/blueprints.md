@@ -1,14 +1,25 @@
 # Build and edit a blueprint
 
-A Vertex Blueprint Package (.vbp) describes how to set up an application. It contains a Blueprint.toml manifest and any bundled scripts or resources.
+A Vertex Blueprint Package (.vbp) describes how to set up one or more applications in the same instance. It contains a Blueprint.toml manifest and any bundled scripts or resources.
 
 ## Start a package
 
 1. Open [Blueprints](/admin/blueprints) and choose [Open package editor](/admin/blueprints/editor). Start with a blank package, choose **Open file** for a local package or use the pencil on a library entry.
 2. In **Package**, enter a name, a dotted identifier such as `com.example.api`, a version and a filename ending in `.vbp`. Add an image or resource suggestions if needed.
-3. In **Application**, describe the process. Use **Installation** for setup work such as putting the executable in place. A package needs an application or installer, and can include both.
+3. In **Applications**, describe the process. Use **Installation** for shared setup work such as putting the executables in place. A package needs an application or installer, and can include both.
 4. Add text or binary files under **Files**. Choose a script under `Scripts/` and select the assets it needs in **Installation**. Add icon and README files under `Resources/`.
 5. Choose **Validate**. vPanel builds and checks the archive without running the script. It can catch a missing referenced file, but it can’t tell whether an external download will succeed.
+
+## Run multiple apps together
+
+1. In **Applications**, configure the first app. It keeps the key `main` when you add a second app to an existing package.
+2. Choose **Add app**. Give the app a name and a stable key such as `db`. Configure its executable, guest account, working directory and environment. Switch between apps using the dropdown.
+3. To launch a database before the main app, enable **Start automatically after installation** on both. Select the main app and turn on the database under **Start after**. vNode starts them in order during installation. The main app still needs to wait for the database to accept connections.
+4. In **Menus**, choose the matching app by name and key. Each app menu runs its scripts from that app’s working directory.
+
+The shared installer runs once. Up to 32 apps can share an instance’s resources and network. Keep the same keys on reinstall to update existing apps. Changing an app’s name is fine. Changing its key creates a separate app and leaves the old one in place.
+
+After installation, choose the primary app in the instance’s **Applications** tab to show its console on the overview. Your choice is independent of the startup order.
 
 ## Make the package reusable
 
@@ -44,13 +55,13 @@ After creating the instance, open **Menus**. If there are multiple menus, select
 
 Open **Menus → Import menus**. Choose the same `.vbp` file you installed or select it from the library. Review the menu names and confirm any replacements. vPanel imports the controls and scripts without restarting the instance or running the installer again.
 
-An application-only package replaces menus for the blueprint app. An instance-only package replaces instance menus. A package with both replaces both. Local edits in the affected menus are lost. Other applications keep their menus.
+Importing replaces menus for each app targeted by the package. It also replaces instance menus if the package includes any. Local edits in the affected menus are lost. Other applications keep their menus.
 
 Only import packages you trust. Scripts can run as root inside the guest, and any helper files they use must already be installed.
 
 ## Add a switch
 
-Choose **Application** as the menu scope and **Switch** as the item type. A single script handles reading and saving. This example stores a flag in the application's working directory. Review scripts before sharing a menu. Even opening an installed menu runs its getters as guest root.
+Choose your app as the menu scope and **Switch** as the item type. A single script handles reading and saving. This example stores a flag in the application's working directory. Review scripts before sharing a menu. Even opening an installed menu runs its getters as guest root.
 
 ```sh
 case "$1" in
