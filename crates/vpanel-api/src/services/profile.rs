@@ -58,19 +58,6 @@ impl ProfileService {
         Ok(Self::with_profile_picture(user))
     }
 
-    fn with_profile_picture(mut user: User) -> User {
-        if user.use_gravatar {
-            let email = user.email.trim().to_lowercase();
-            let hash = hex::encode(Sha256::digest(email.as_bytes()));
-
-            user.profile_picture_url = Some(format!(
-                "https://gravatar.com/avatar/{hash}?s=256&d=404&r=g"
-            ));
-        }
-
-        user
-    }
-
     pub async fn update_appearance(
         &self,
         principal: &Principal,
@@ -243,5 +230,18 @@ impl ProfileService {
         }
 
         Ok(stored_hash)
+    }
+
+    fn with_profile_picture(mut user: User) -> User {
+        if user.use_gravatar {
+            let email = user.email.trim().to_lowercase();
+            let hash = hex::encode(Sha256::digest(email.as_bytes()));
+
+            user.profile_picture_url = Some(format!(
+                "https://gravatar.com/avatar/{hash}?s=256&d=404&r=g"
+            ));
+        }
+
+        user
     }
 }

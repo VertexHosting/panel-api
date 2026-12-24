@@ -200,7 +200,16 @@ impl Conventions {
 }
 
 fn main() -> Result<ExitCode, Box<dyn Error>> {
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/vpanel-api/src");
+    // Cargo can reuse a cached binary built in a different checkout.
+    let start = match std::env::var_os("CARGO_MANIFEST_DIR") {
+        Some(dir) => PathBuf::from(dir),
+        None => std::env::current_dir()?,
+    };
+    let workspace = start
+        .ancestors()
+        .find(|dir| dir.join("tools/check-conventions/Cargo.toml").is_file())
+        .ok_or("Run check-conventions from inside the vPanel API workspace")?;
+    let source = workspace.join("crates/vpanel-api/src");
     let mut conventions = Conventions::default();
     conventions.check(&source)?;
     if conventions.errors.is_empty() {
