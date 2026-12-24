@@ -1,7 +1,0 @@
-{% if service.state == 'active' and service.panel_url %}
-    <div class="card-body">
-        <h3 class="card-title">{{ 'Your instance'|trans }}</h3>
-        <p>{{ 'Sign in with your billing email to manage your instance. A new installation may take a few minutes.'|trans }}</p>
-        <a class="btn btn-primary" href="{{ service.panel_url|e('html_attr') }}" target="_blank" rel="noopener noreferrer">{{ 'Open vPanel'|trans }}</a>
-    </div>
-{% endif %}

@@ -161,9 +161,6 @@ login, verification, recovery, profile and session routes.
 Create a [panel API key](docs/auth.md#api-keys) under **Admin → API keys**
 for shared services such as billing. Use **Security → API keys** for personal scripts.
 
-The [FOSSBilling module](integrations/fossbilling/Servicevpanel/README.md) connects
-orders to vPanel for automatic placement, account assignment and suspension.
-
 ## Postman
 
 Import [the complete collection](postman/vPanel.postman_collection.json) and optionally
